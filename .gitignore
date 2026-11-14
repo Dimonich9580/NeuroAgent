@@ -38,3 +38,6 @@ bin/
 .kai9000/
 state.json
 state.lock
+
+# llama.cpp sources are fetched by scripts/fetch_llama.sh, never committed
+third_party/
