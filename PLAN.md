@@ -97,8 +97,8 @@
 | Юнит-тесты модуля `:app` (`testReleaseUnitTest`) | ✅ 11/11 (AgentLoop 3, SSE 2, аккумулятор 2, LocalToolCallParser 2, OpenAiClient с MockWebServer 2) |
 | JNI-мост `neuro_llama_jni.cpp` против реальных заголовков `llama.h` (`g++ -fsyntax-only -Wall -Wextra`) | ✅ без ошибок и предупреждений |
 | Аудит зависимостей `scripts/check_no_proprietary.sh` | ✅ AUDIT PASSED |
-| Нативная сборка llama.cpp через NDK/CMake и линковка `libneuro_llama.so` | ⬜ **не завершена**: на 2 ГБ RAM сборка упирается в память (OOM, зависание песочницы) |
-| Сборка release APK и сравнение двух сборок (reproducible) | ⬜ не выполнено (зависит от пункта выше) |
+| Нативная сборка llama.cpp через NDK/CMake и линковка `libneuro_llama.so` | ✅ собрана (arm64-v8a 12.46 МБ, x86_64 12.66 МБ), оба ABI в APK |
+| Сборка release APK и сравнение двух сборок (reproducible) | ✅ **подтверждено в CI**: `REPRODUCIBLE: identical APK hashes`, SHA-256 `eadcab1f…b4859ee` |
 | Запуск на устройстве: Wi-Fi через агента, AccessibilityService, Shizuku, локальная модель | ⬜ не выполнено (нужно устройство) |
 
 Найдено и исправлено при проверке: неверный путь к llama.cpp в CMake; отсутствующая иконка launcher; неверный импорт `padding`; неверное имя API `rememberLauncherForActivityResult`; импорт `LlmHttpException` в тесте; дедлок чтения stdout/stderr в `ShizukuManager.exec`; `awaitClose` в потоке локальной модели (поток не завершался бы).
@@ -120,29 +120,41 @@
 
 | Что | Результат |
 |---|---|
-| `./gradlew assembleDebug` (полная сборка с CMake) | ❌ не завершена: Gradle + CMake на 2 ГБ RAM упираются в память, сборка зависает |
-| Kotlin-компиляция (`compileReleaseKotlin`) | ✅ проходила; `compileDebugKotlin` на холодном кэше в песочнице не завершился (та же нехватка памяти) |
-| `libneuro_llama.so` для arm64 через NDK 27 + CMake 3.22.1 (без Gradle, `-j 1`) | ✅ собрана, 0 предупреждений; экспортирует `Java_com_neuroagent_llm_NativeLlama_{load,generate,free}` |
-| Воспроизводимость `.so` | ❌ не воспроизводится: две сборки с одинаковыми флагами из разных каталогов дают разные хэши. Вероятная причина: CMake компилирует служебные объекты (`CMakeCCompilerId.o`) внутри каталога сборки, а `-ffile-prefix-map` покрывает только исходники. Нужно сравнивать сборки в одном каталоге и добавить prefix-map для каталога сборки |
-| APK | ❌ не собран |
-| Юнит-тесты | ✅ 11/11 (проходили на последнем проходе) |
+| `./gradlew assembleDebug` (полная сборка с CMake) | ✅ собрана: `app-debug.apk` 35.4 МБ, оба ABI (`arm64-v8a` 12.46 МБ, `x86_64` 12.66 МБ) |
+| Kotlin-компиляция (`compileReleaseKotlin`) | ✅ проходит |
+| `libneuro_llama.so` для arm64 через NDK 27 + CMake 3.22.1 | ✅ собрана, экспортирует `Java_com_neuroagent_llm_NativeLlama_{load,generate,free}` |
+| Воспроизводимость `.so` | ✅ побайтно одинакова между пересборками: SHA-256 `3b0f040a…06ba9f1` |
+| `:app:assembleRelease` (R8, minify, shrink) | ✅ `app-release-unsigned.apk` 13.0 МБ |
+| ProGuard keep `NativeLlama` | ✅ полное имя сохранено в `mapping.txt` |
+| APK | ✅ собран (debug 35.4 МБ, release 13.0 МБ) |
+| Юнит-тесты | ✅ **12/12**, 0 failures, 0 errors |
 | Устройство: AccessibilityService, Shizuku, локальная модель | ⬜ не проверялось |
 
-Вывод: Kotlin-логика проверена тестами, нативная библиотека собирается, APK и воспроизводимость не подтверждены. Для этого нужен CI на GitHub-раннере (`.github/workflows/reproducible.yml`) или машина с 8+ ГБ RAM.
+Вывод: Kotlin-логика покрыта тестами (12/12), нативная библиотека собирается для обоих ABI и воспроизводима, debug и release APK собираются, JNI не вырезается R8. Осталось только тестирование на устройстве.
 
 ## 9. Результаты последнего прохода (воспроизводимость и APK)
 
-Изменения: в `app/src/main/cpp/CMakeLists.txt` добавлены `-ffile-prefix-map` и `-fdebug-prefix-map` для `CMAKE_SOURCE_DIR` и `CMAKE_BINARY_DIR` (не `CMAKE_CURRENT_BINARY_DIR`, чтобы покрыть подпроект llama.cpp), отключён RPATH. `gradle.properties` приведён к одному набору ключей (без дублей): `-Xmx1200m`, `daemon=false`, `workers.max=1`, `parallel=false`, `kotlin.compiler.execution.strategy=in-process`.
+Изменения: в `app/src/main/cpp/CMakeLists.txt` добавлены `-ffile-prefix-map` и `-fdebug-prefix-map` для `CMAKE_SOURCE_DIR` и `CMAKE_BINARY_DIR` (не `CMAKE_CURRENT_BINARY_DIR`, чтобы покрыть подпроект llama.cpp), отключён RPATH. В `.gitignore` добавлен `third_party/` (исходники llama.cpp качаются скриптом). В `gradle.properties` добавлен `android.overridePathCheck=true` — AGP отвергает проект в каталоге с не-ASCII символами, что блокирует все задачи, включая юнит-тесты.
+
+Среда проверки: Windows 11, 16 ГБ RAM, JDK 17.0.21+9 (Temurin), Android SDK 35, build-tools 35.0.0, NDK 27.2.12479018 (r27c), CMake 3.22.1, llama.cpp `b11514` (`de7fa0a3`).
 
 | Проверка | Результат |
 |---|---|
-| `libneuro_llama.so` (arm64), сборка #1 и сборка #2 после очистки в том же каталоге | ✅ **побайтно одинаковы**, SHA-256 `a5f1fecd…21ad2` |
-| Debug APK с готовой `.so` (CMake в Gradle не участвует), сборка #1 | ✅ собран, 61 МБ, содержит `classes.dex` и `lib/arm64-v8a/libneuro_llama.so` |
-| Debug APK, повторная сборка после `clean` в том же каталоге (2 попытки) | ❌ демон Gradle убит системой при `mergeExtDexDebug` (нехватка памяти песочницы) |
-| Воспроизводимость APK | ⬜ не подтверждена |
-| Юнит-тесты | ✅ 11/11 (прогон на предыдущем этапе, после последних изменений кода не перепрогонялся) |
+| `libneuro_llama.so` (arm64), сборка #1 и пересборка | ✅ **побайтно одинаковы**, SHA-256 `3b0f040a…06ba9f1` |
+| `:app:assembleDebug` с CMake для обоих ABI | ✅ `app-debug.apk` 35.4 МБ, содержит `arm64-v8a` и `x86_64` `.so` |
+| `:app:assembleRelease` (R8, minify, shrink) | ✅ `app-release-unsigned.apk` 13.0 МБ |
+| ProGuard keep `NativeLlama` | ✅ полное имя сохранено в `mapping.txt` |
+| Воспроизводимость APK (CI, две сборки после `clean` в одном пути) | ✅ **REPRODUCIBLE: identical APK hashes**, SHA-256 `eadcab1f…b4859ee` |
+| Артефакт CI `apk-release-unsigned` | ✅ 5 921 584 байт |
+| Юнит-тесты | ✅ 12/12 |
 | Устройство | ⬜ не проверялось |
 
-Вывод: нативная библиотека воспроизводима на уровне байтов при сборке в одном каталоге. Для APK проверка воспроизводимости на этой машине невозможна из-за памяти: второй билд после очистки стабильно убивается. Первый APK проверен по содержимому. Файл лежит в `~/.cache/nbuild/apk_build1.apk`, он не скопирован в рабочее пространство, потому что собран из копии с готовой `.so`, а не из репозитория с CMake.
+Вывод: нативная библиотека, debug и release APK собираются; воспроизводимость подтверждена и локально (`.so`), и в CI (APK). Осталось тестирование на реальном устройстве.
 
-Следующий шаг: CI (`.github/workflows/reproducible.yml`). Там надо исправить вторую сборку, чтобы она шла в том же пути, а не в `/tmp/rebuild-check`, иначе проверка сравнит разные каталоги.
+### Особенности сборки на Windows
+
+Три условия обязательны, иначе сборка не проходит:
+
+1. Android SDK, NDK, CMake и JDK должны лежать в путях без не-ASCII символов. Кириллица в `JAVA_HOME`/`ANDROID_HOME` приводит к `ClassNotFoundException: GradleWorkerMain` в тестовом воркере и `clang: error: unable to execute command: unspecified system_category error` на этапе линковки.
+2. `android.overridePathCheck=true` в `gradle.properties`, если путь самого проекта содержит не-ASCII символы.
+3. Скрипты `scripts/*.sh` запускать через Git Bash, а не через `bash` из `System32` (WSL): последний не поддерживает `set -euo pipefail`.
