@@ -130,7 +130,10 @@ class KAI9000Config(BaseSettings):
         "transformer_large": 0.200,
     }
 
-    state_path: Path = Path("/var/lib/Dimonich/state.json")
+    # Дефолт writable без root: /var/lib/Dimonich недоступен в Termux
+    # и в non-root контейнере. termux_entry переопределяет на ~/.kai9000/state.json,
+    # кластерный воркер KAI9000Config не создаёт вообще.
+    state_path: Path = Path.home() / ".kai9000" / "state.json"
     alert_webhook: Optional[str] = None
 4.2 kai9000/core.py
 python
@@ -268,6 +271,36 @@ class CircuitBreaker:
             raise
 
 
+def _acquire_fd_lock(fd: int) -> None:
+    """Эксклюзивный non-blocking advisory lock на файловом дескрипторе.
+
+    fcntl на POSIX (Termux, кластер) — основной путь. msvcrt на Windows
+    нужен только чтобы смоук и юнит-прогон шли на dev-машине.
+    """
+    os.lseek(fd, 0, os.SEEK_SET)
+    try:
+        import fcntl
+    except ImportError:
+        import msvcrt
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _release_fd_lock(fd: int) -> None:
+    os.lseek(fd, 0, os.SEEK_SET)
+    try:
+        import fcntl
+    except ImportError:
+        import msvcrt
+        try:
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+    else:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
 class _LockedState:
     """Атомарная запись + advisory lock. На Android это важно: процесс
     может быть убит посреди write(), а два экземпляра — испортить файл."""
@@ -281,9 +314,8 @@ class _LockedState:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._fd = os.open(self._lock_path, os.O_CREAT | os.O_RDWR, 0o600)
         try:
-            import fcntl
-            fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except (ImportError, BlockingIOError) as exc:
+            _acquire_fd_lock(self._fd)
+        except (ImportError, OSError) as exc:
             os.close(self._fd)
             self._fd = None
             raise RuntimeError(f"state_locked: {self._lock_path}") from exc
@@ -292,8 +324,7 @@ class _LockedState:
     def __exit__(self, *exc):
         if self._fd is not None:
             try:
-                import fcntl
-                fcntl.flock(self._fd, fcntl.LOCK_UN)
+                _release_fd_lock(self._fd)
             finally:
                 os.close(self._fd)
                 self._fd = None
