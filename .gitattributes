@@ -1,0 +1,18 @@
+# Shell-скрипты обязаны иметь LF в рабочем дереве, иначе bash на Windows
+# падает на `case`/`if` с `\r`, а bash -n в CI показывает зелёный только
+# потому, что Linux-раннер клонирует LF напрямую.
+*.sh            text eol=lf
+*.py            text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
+*.md            text eol=lf
+*.spec          text eol=lf
+*.txt           text eol=lf
+*.java          text eol=lf
+*.kts           text eol=lf
+gradlew         text eol=lf
+
+# Бинарные артефакты не трогаем.
+*.apk           binary
+*.jar           binary
+*.png           binary

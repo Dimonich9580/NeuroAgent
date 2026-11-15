@@ -64,6 +64,16 @@ jobs:
           bash -n scripts/termux-smoke.sh
           bash -n termux/install.sh
           bash -n termux/tunnel.sh
+      - name: eol guard (файлы не должны содержать CRLF)
+        run: |
+          # Рабочее дерево Windows с core.autocrlf=true даёт CRLF, и bash на
+          # нём падает на case/if, тогда как bash -n на Linux остаётся зелёным.
+          # .gitattributes держит eol=lf; этот гейт ловит регрессию атрибутов.
+          if git grep -IlI $'\r' -- '*.sh' '*.py' '*.yml' '*.yaml'; then
+            echo "FAIL: CRLF найден в файлах, которые должны быть LF"
+            exit 1
+          fi
+          echo "eol guard: чисто"
       - name: yaml
         run: |
           python - <<'PY'
