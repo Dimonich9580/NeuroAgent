@@ -17,7 +17,7 @@ local.properties
 *.iml
 .externalNativeBuild/
 
-# --- KAI9000 (Python-оркестратор) ---
+# --- Dimonich (Python-оркестратор) ---
 __pycache__/
 *.pyc
 *.pyo
@@ -26,7 +26,7 @@ __pycache__/
 venv/
 
 # копии ядра, созданные apk/sync_core.py перед сборкой APK
-apk/kai9000/
+apk/Dimonich/
 apk/cluster/
 
 # артефакты buildozer/p4a
@@ -35,7 +35,7 @@ bin/
 *.spec.bak
 
 # состояние агента
-.kai9000/
+.dimonich/
 state.json
 state.lock
 

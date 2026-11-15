@@ -1,4 +1,4 @@
-"""KAI9000 APK-пульт (Kivy).
+"""Dimonich APK-пульт (Kivy).
 
 Один экран: строка Redis, переключатель dry_run, старт/стоп агента,
 ручные действия и лог. Агент крутится в отдельном потоке со своим
@@ -27,7 +27,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.switch import Switch
 from kivy.uix.textinput import TextInput
 
-CONFIG_PATH = Path.home() / ".kai9000" / "apk.json"
+CONFIG_PATH = Path.home() / ".dimonich" / "apk.json"
 LOG_LIMIT = 400
 
 
@@ -106,7 +106,7 @@ class AgentHost:
         self._ready.clear()
         self._thread = threading.Thread(
             target=self._run, args=(redis_url, dry_run), daemon=True,
-            name="kai9000-agent",
+            name="dimonich-agent",
         )
         self._thread.start()
         self._ready.wait(timeout=5.0)
@@ -124,8 +124,8 @@ class AgentHost:
     # --- worker thread ---
 
     def _run(self, redis_url: str, dry_run: bool) -> None:
-        from kai9000.core import KAI9000Config, Kai9000Agent
-        from kai9000.termux_entry import (
+        from Dimonich.core import DimonichConfig, DimonichAgent
+        from Dimonich.termux_entry import (
             FileMetricsSource,
             HttpMetricsSource,
             METRICS_FILE,
@@ -137,14 +137,14 @@ class AgentHost:
         self._loop = loop
         asyncio.set_event_loop(loop)
         try:
-            cfg = KAI9000Config(dry_run=dry_run,
-                                state_path=Path.home() / ".kai9000" / "state.json")
+            cfg = DimonichConfig(dry_run=dry_run,
+                                state_path=Path.home() / ".dimonich" / "state.json")
             source = (FileMetricsSource(METRICS_FILE) if METRICS_FILE.exists()
                       else HttpMetricsSource("http://127.0.0.1:9090"))
-            agent = Kai9000Agent(cfg, source, model_id="prod-model")
+            agent = DimonichAgent(cfg, source, model_id="prod-model")
 
             if redis_url:
-                from kai9000.queue import StreamActionQueue
+                from Dimonich.queue import StreamActionQueue
                 queue = StreamActionQueue(redis_url)
                 agent.attach_queue(queue)
                 _wrap_enqueue(queue, EnqueueAlertThrottle())
@@ -180,7 +180,7 @@ def dispatch_manual(redis_url: str, kind: str) -> str:
         return "нет Redis URL"
     from datetime import datetime, timezone
 
-    from kai9000.queue import StreamActionQueue
+    from Dimonich.queue import StreamActionQueue
 
     payload = MANUAL_ACTIONS.get(kind)
     if payload is None:
@@ -210,7 +210,7 @@ class RemoteRoot(BoxLayout):
         self.host = AgentHost(self.sink)
         self._settings = load_settings()
 
-        self.add_widget(Label(text="KAI9000", size_hint_y=None, height=36,
+        self.add_widget(Label(text="Dimonich", size_hint_y=None, height=36,
                               font_size=22, bold=True))
 
         self.redis_input = TextInput(
@@ -301,8 +301,8 @@ class RemoteRoot(BoxLayout):
         self.log_label.text = "\n".join(tail)
 
 
-class Kai9000App(App):
-    title = "KAI9000"
+class DimonichApp(App):
+    title = "Dimonich"
 
     def build(self) -> RemoteRoot:
         return RemoteRoot()
@@ -315,4 +315,4 @@ class Kai9000App(App):
 
 
 if __name__ == "__main__":
-    Kai9000App().run()
+    DimonichApp().run()

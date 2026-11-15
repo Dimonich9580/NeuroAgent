@@ -10,9 +10,9 @@ from typing import Optional
 import httpx
 import redis.asyncio as redis
 
-log = logging.getLogger("kai9000.handler")
+log = logging.getLogger("dimonich.handler")
 
-APPLIED_KEY = "kai9000:applied"
+APPLIED_KEY = "dimonich:applied"
 APPLIED_TTL_S = 7 * 24 * 3600
 
 SA_DIR = "/var/run/secrets/kubernetes.io/serviceaccount"
@@ -93,7 +93,7 @@ async def _k8s_patch(client: httpx.AsyncClient, deps: HandlerDeps,
 
 async def _kubeflow_run(client: httpx.AsyncClient, deps: HandlerDeps,
                         action_id: str, params: dict) -> dict:
-    name = f"kai9000-{action_id}"
+    name = f"dimonich-{action_id}"
     headers = {"Authorization": f"Bearer {deps.kubeflow_token}"}
     r = await client.get(f"{deps.kubeflow_url}/apis/v2beta1/runs",
                          params={"filter": f'display_name = "{name}"'},
@@ -121,8 +121,8 @@ async def _kserve_patch_arch(client: httpx.AsyncClient, deps: HandlerDeps,
                              target_arch: str) -> dict:
     patch = {
         "metadata": {"annotations": {
-            "kai9000/action-id": action_id,
-            "kai9000/arch": target_arch,
+            "dimonich/action-id": action_id,
+            "dimonich/arch": target_arch,
         }},
         "spec": {"predictor": {"model": {
             "args": ["--arch", target_arch],
@@ -139,8 +139,8 @@ async def _kserve_rollback(client: httpx.AsyncClient, deps: HandlerDeps,
                            target_version: str) -> dict:
     patch = {
         "metadata": {"annotations": {
-            "kai9000/action-id": action_id,
-            "kai9000/rollback-to": target_version,
+            "dimonich/action-id": action_id,
+            "dimonich/rollback-to": target_version,
         }},
         "spec": {"predictor": {"model": {
             "env": [{"name": "MODEL_VERSION", "value": target_version}],

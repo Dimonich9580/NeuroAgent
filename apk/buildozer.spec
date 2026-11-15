@@ -1,11 +1,11 @@
-# buildozer.spec — KAI9000 APK-пульт
+# buildozer.spec — Dimonich APK-пульт
 # Сборка на Linux-хосте: JDK 17, Android SDK/NDK (buildozer качает сам), ~15 GB диска.
-# Перед первой сборкой: python apk/sync_core.py  (копирует kai9000/ и cluster/ в apk/)
+# Перед первой сборкой: python apk/sync_core.py  (копирует Dimonich/ и cluster/ в apk/)
 
 [app]
 
-title = KAI9000
-package.name = kai9000
+title = Dimonich
+package.name = dimonich
 package.domain = org.Dimonich
 version = 1.0.0
 
@@ -20,7 +20,7 @@ orientation = portrait
 fullscreen = 0
 
 # Foreground-сервис с агентом. Класс — наш подкласс p4a-базы.
-services = kai9000:service.py:org.Dimonich.service.PythonService:foreground
+services = dimonich:service.py:org.Dimonich.service.PythonService:foreground
 
 android.permissions = INTERNET,ACCESS_NETWORK_STATE,FOREGROUND_SERVICE,WAKE_LOCK,POST_NOTIFICATIONS
 android.api = 33

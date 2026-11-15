@@ -1,4 +1,4 @@
-# k8s-networkpolicy.yaml — egress-only политика для воркера KAI9000.
+# k8s-networkpolicy.yaml — egress-only политика для воркера Dimonich.
 # Применение: APPLY_POLICY=1 ./cluster-checks.sh
 #
 # Разрешаем ровно три направления: Redis, KFP, K8s API (+ DNS).
@@ -18,12 +18,12 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: kai9000-worker-egress
+  name: dimonich-worker-egress
   namespace: ml-system
 spec:
   podSelector:
     matchLabels:
-      app: kai9000-worker
+      app: dimonich-worker
   policyTypes:
     - Ingress
     - Egress

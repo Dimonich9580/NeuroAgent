@@ -8,7 +8,7 @@
 
 ```
 Termux/APK (пульт)                Redis Stream              Кластер (исполнитель)
-Kai9000Agent.run_cycle()  ──►  kai9000:actions  ──►  StreamActionQueue.worker()
+DimonichAgent.run_cycle()  ──►  dimonich:actions  ──►  StreamActionQueue.worker()
   метрики → пороги → действие        │                    handler: retrain/rollback/
   (детерминированно, без LLM)        │                    arch_switch/scale_up
                                      └── consumer group, pending TTL, retries
@@ -21,10 +21,10 @@ Kai9000Agent.run_cycle()  ──►  kai9000:actions  ──►  StreamActionQue
 
 | Файл | Роль |
 |---|---|
-| `dimonich/config.py` | `KAI9000Config` (pydantic-settings 2.x, префикс `KAI9000_`) |
-| `dimonich/core.py` | `Kai9000Agent`: метрики → `_decide` → `_execute` → очередь |
-| `dimonich/queue.py` | `StreamActionQueue`: XADD/XREADGROUP, pending TTL, retries |
-| `dimonich/termux_entry.py` | вход пульта: `FileMetricsSource`/`HttpMetricsSource`, алерты |
+| `Dimonich/config.py` | `DimonichConfig` (pydantic-settings 2.x, префикс `DIMONICH_`) |
+| `Dimonich/core.py` | `DimonichAgent`: метрики → `_decide` → `_execute` → очередь |
+| `Dimonich/queue.py` | `StreamActionQueue`: XADD/XREADGROUP, pending TTL, retries |
+| `Dimonich/termux_entry.py` | вход пульта: `FileMetricsSource`/`HttpMetricsSource`, алерты |
 | `cluster/handler.py` | `make_handler`: KFP retrain, KServe rollback, K8s scale |
 | `cluster/worker_entry.py` | вход исполнителя: очередь + handler + graceful stop |
 | `smoke.py` | смоук-прогон без Redis и кластера (фейки) |
@@ -41,17 +41,17 @@ Kai9000Agent.run_cycle()  ──►  kai9000:actions  ──►  StreamActionQue
 ```bash
 bash termux/install.sh
 bash termux/tunnel.sh user@cluster-host          # Redis 6379 + Prometheus 9090
-tmux new -s kai9000 -c ~/NeuroAgent 'python -m kai9000.termux_entry'
+tmux new -s dimonich -c ~/NeuroAgent 'python -m Dimonich.termux_entry'
 ```
 
-Метрики берутся из `~/.kai9000/metrics.json`, если файл есть; иначе —
+Метрики берутся из `~/.dimonich/metrics.json`, если файл есть; иначе —
 из Prometheus на `127.0.0.1:9090`.
 
 ### Исполнитель (кластер)
 
 ```bash
-kubectl -n ml-system create secret generic kai9000-worker \
-  --from-literal=KAI9000_REDIS_URL='redis://redis:6379/0' \
+kubectl -n ml-system create secret generic dimonich-worker \
+  --from-literal=DIMONICH_REDIS_URL='redis://redis:6379/0' \
   --from-literal=KUBEFLOW_TOKEN='<sa-jwt-или-oidc-токен>'
 kubectl apply -f k8s-cluster-worker.yaml
 ./cluster-checks.sh                              # шаг 1 блокирует остальные
@@ -60,7 +60,7 @@ kubectl apply -f k8s-cluster-worker.yaml
 ### APK
 
 ```bash
-python apk/sync_core.py                          # копии dimonich/ и cluster/ в apk/
+python apk/sync_core.py                          # копии Dimonich/ и cluster/ в apk/
 cd apk && buildozer android debug
 ```
 
@@ -79,48 +79,49 @@ docker build -f cluster/Dockerfile.worker \
 
 Их два набора, и это не опечатка — так в спеке:
 
-**1. Поля `dimonichConfig`** — префикс `Dimonich_`, регистр не важен,
+**1. Поля `DimonichConfig`** — префикс `DIMONICH_`, регистр не важен,
 незнакомые ключи игнорируются (`extra="ignore"`).
 
 | Переменная | Дефолт |
 |---|---|
-| `Dimonich_DRIFT_THRESHOLD` | `0.15` |
-| `Dimonich_HEALTH_THRESHOLD` | `70.0` |
-| `Dimonich_COST_LIMIT_PER_HOUR_USD` | `100.0` |
-| `Dimonich_MAX_RETRAIN_INTERVAL` | `6h` |
-| `Dimonich_MAX_ROLLBACK_INTERVAL` | `30m` |
-| `Dimonich_MIN_ACTION_INTERVAL` | `5m` |
-| `Dimonich_METRICS_TTL_SECONDS` | `300` |
-| `Dimonich_ROLLBACK_WINDOW` | `3` |
-| `Dimonich_CANARY_TRAFFIC_RATIO` | `0.05` |
-| `Dimonich_CANARY_DURATION_S` | `1800` |
-| `Dimonich_DRY_RUN` | `False` — `1` включает режим без исполнения |
-| `Dimonich_ALLOWED_ARCHITECTURES` | JSON-список архитектур |
-| `Dimonich_ARCH_COST_PER_1K` | JSON-словарь цен |
-| `Dimonich_STATE_PATH` | `~/.kai9000/state.json` (writable без root) |
-| `Dimonich_ALERT_WEBHOOK` | не задан |
+| `DIMONICH_DRIFT_THRESHOLD` | `0.15` |
+| `DIMONICH_HEALTH_THRESHOLD` | `70.0` |
+| `DIMONICH_COST_LIMIT_PER_HOUR_USD` | `100.0` |
+| `DIMONICH_MAX_RETRAIN_INTERVAL` | `6h` |
+| `DIMONICH_MAX_ROLLBACK_INTERVAL` | `30m` |
+| `DIMONICH_MIN_ACTION_INTERVAL` | `5m` |
+| `DIMONICH_METRICS_TTL_SECONDS` | `300` |
+| `DIMONICH_ROLLBACK_WINDOW` | `3` |
+| `DIMONICH_CANARY_TRAFFIC_RATIO` | `0.05` |
+| `DIMONICH_CANARY_DURATION_S` | `1800` |
+| `DIMONICH_DRY_RUN` | `False` — `1` включает режим без исполнения |
+| `DIMONICH_ALLOWED_ARCHITECTURES` | JSON-список архитектур |
+| `DIMONICH_ARCH_COST_PER_1K` | JSON-словарь цен |
+| `DIMONICH_STATE_PATH` | `~/.dimonich/state.json` (writable без root) |
+| `DIMONICH_ALERT_WEBHOOK` | не задан |
 
 **2. Прямые `os.environ` в точках входа** — мимо pydantic-settings:
 
 | Переменная | Где читается |
 |---|---|
-| `dimonich_REDIS_URL` | `termux_entry.py`, `worker_entry.py` |
-| `dimonich_CONSUMER` | `worker_entry.py` (в k8s — имя пода) |
-| `dimonich_CLUSTER_ALERT_WEBHOOK` | `worker_entry.py` |
+| `DIMONICH_REDIS_URL` | `termux_entry.py`, `worker_entry.py` |
+| `DIMONICH_CONSUMER` | `worker_entry.py` (в k8s — имя пода) |
+| `DIMONICH_CLUSTER_ALERT_WEBHOOK` | `worker_entry.py` |
 | `KUBEFLOW_URL`, `KUBEFLOW_TOKEN` | `worker_entry.py` → KFP retrain |
 | `KUBE_API_URL` | `worker_entry.py` → `_k8s_scale` |
 | `KSERVE_NAMESPACE`, `KSERVE_ISVC` | `worker_entry.py` → rollback |
 | `SCALE_TARGET_KIND`, `SCALE_TARGET_NAME` | `worker_entry.py` → scale |
 
-Расхождение в самой спеке: docstring `config.py` называет `Dimonich_REDIS_URL`
-и `Dimonich_CONSUMER` «обычными env-переменными», а код читает
-`dimonich_REDIS_URL` и `dimonich_CONSUMER`. Работает код — он и задокументирован.
+Единый регистр: все env-имена — верхний. pydantic-settings читает поля
+без учёта регистра (`case_sensitive=False`), но `os.environ` на Linux
+регистрозависим, а k8s инжектит имя из манифеста как есть. Смешанный регистр
+в манифесте означал бы тихую потерю значения на кластере.
 
 ## Проверки
 
 ```bash
 python smoke.py            # SMOKE OK — без Redis и кластера
-python -m py_compile kai9000/*.py cluster/*.py smoke.py
+python -m py_compile Dimonich/*.py cluster/*.py smoke.py
 ./cluster-checks.sh --only 2
 ```
 
@@ -149,7 +150,7 @@ dev-машине. Поведение на целевых платформах н
 единственная точка отката без `git reflog`. Удалять после успешного прогона:
 
 ```bash
-git push origin --delete kai9000
+git push origin --delete dimonich
 ```
 
 ## Статус проверки

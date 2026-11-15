@@ -1,12 +1,12 @@
-name: kai9000
+name: dimonich
 
 on:
   push:
-    # main включён: после merge kai9000 -> main код живёт в main без PR,
+    # main включён: после merge dimonich -> main код живёт в main без PR,
     # и без этого триггера main остаётся без CI.
-    branches: [main, kai9000]
+    branches: [main, dimonich]
     paths:
-      - 'kai9000/**'
+      - 'Dimonich/**'
       - 'cluster/**'
       - 'apk/**'
       - 'termux/**'
@@ -14,11 +14,11 @@ on:
       - 'smoke.py'
       - 'cluster-checks.sh'
       - 'k8s-*.yaml'
-      - '.github/workflows/kai9000.yml'
+      - '.github/workflows/dimonich.yml'
   pull_request:
     branches: [main]
     paths:
-      - 'kai9000/**'
+      - 'Dimonich/**'
       - 'cluster/**'
       - 'apk/**'
       - 'termux/**'
@@ -27,7 +27,7 @@ on:
       - 'cluster-checks.sh'
       - 'k8s-*.yaml'
       # Правка самого workflow тоже должна прогоняться своим же PR.
-      - '.github/workflows/kai9000.yml'
+      - '.github/workflows/dimonich.yml'
 
 jobs:
   python:
@@ -45,8 +45,8 @@ jobs:
       - name: py_compile
         run: |
           python -m py_compile \
-            kai9000/config.py kai9000/core.py kai9000/queue.py \
-            kai9000/termux_entry.py kai9000/__init__.py \
+            Dimonich/config.py Dimonich/core.py Dimonich/queue.py \
+            Dimonich/termux_entry.py Dimonich/__init__.py \
             cluster/handler.py cluster/worker_entry.py cluster/__init__.py \
             smoke.py
       - name: smoke
@@ -87,10 +87,10 @@ jobs:
       - name: Build worker image
         run: |
           docker build -f cluster/Dockerfile.worker \
-            -t kai9000-worker:ci .
+            -t dimonich-worker:ci .
       - name: Verify pydantic-settings inside image
         run: |
-          ver=$(docker run --rm --entrypoint python kai9000-worker:ci \
+          ver=$(docker run --rm --entrypoint python dimonich-worker:ci \
             -m pip show pydantic-settings 2>/dev/null \
             | awk -F': ' '/^Version:/{print $2; exit}')
           echo "pydantic-settings in image: $ver"
@@ -101,7 +101,7 @@ jobs:
         continue-on-error: true
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: kai9000-worker:ci
+          image-ref: dimonich-worker:ci
           severity: HIGH,CRITICAL
           exit-code: '0'
 
@@ -114,32 +114,32 @@ jobs:
       - name: Build worker image
         run: |
           docker build -f cluster/Dockerfile.worker \
-            -t kai9000-worker:ci .
+            -t dimonich-worker:ci .
       - name: Create kind cluster
         uses: helm/kind-action@v1
         with:
-          cluster_name: kai9000-test
+          cluster_name: dimonich-test
       - name: Load image into kind
-        run: kind load docker-image kai9000-worker:ci --name kai9000-test
+        run: kind load docker-image dimonich-worker:ci --name dimonich-test
       - name: Apply manifest (local image tag)
         run: |
           # Заменяем ghcr.io тег на локальный для kind
-          sed 's|ghcr.io/dimonich9580/kai9000-worker:1.0.0|kai9000-worker:ci|' \
+          sed 's|ghcr.io/dimonich9580/dimonich-worker:1.0.0|dimonich-worker:ci|' \
             k8s-cluster-worker.yaml | kubectl apply -f -
           # Создаём dummy secret чтобы Deployment не падал на missing secret
-          kubectl -n ml-system create secret generic kai9000-worker \
-            --from-literal=KAI9000_REDIS_URL='redis://localhost:6379/0' \
+          kubectl -n ml-system create secret generic dimonich-worker \
+            --from-literal=DIMONICH_REDIS_URL='redis://localhost:6379/0' \
             --from-literal=KUBEFLOW_TOKEN='dummy' \
             --dry-run=client -o yaml | kubectl apply -f -
       - name: Wait for deployment (best-effort)
         run: |
           # Worker не пройдёт readiness probe без реального Redis — это ожидаемо.
           # HPA check (step 3) не требует ready pods, только наличие Deployment.
-          kubectl -n ml-system rollout status deploy/kai9000-worker --timeout=30s || {
+          kubectl -n ml-system rollout status deploy/dimonich-worker --timeout=30s || {
             echo "[WARN] rollout не завершён (ожидается без Redis) — продолжаем"
-            kubectl -n ml-system get pods -l app=kai9000-worker -o wide || true
+            kubectl -n ml-system get pods -l app=dimonich-worker -o wide || true
           }
       - name: Run cluster-checks step 3 (HPA check)
         run: |
           chmod +x cluster-checks.sh
-          NS=ml-system DEPLOY=kai9000-worker ./cluster-checks.sh --only 3
+          NS=ml-system DEPLOY=dimonich-worker ./cluster-checks.sh --only 3

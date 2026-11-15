@@ -1,6 +1,6 @@
-"""Копирует ядро KAI9000 в apk/ перед сборкой buildozer.
+"""Копирует ядро Dimonich в apk/ перед сборкой buildozer.
 
-buildozer пакует только source.dir (apk/), а kai9000/ и cluster/ лежат
+buildozer пакует только source.dir (apk/), а Dimonich/ и cluster/ лежат
 уровнем выше. Скрипт делает сборку самодостаточной и не требует symlink
 (на Windows их нет).
 
@@ -15,7 +15,7 @@ from pathlib import Path
 
 APK = Path(__file__).resolve().parent
 REPO = APK.parent
-PACKAGES = ("kai9000", "cluster")
+PACKAGES = ("Dimonich", "cluster")
 
 
 def main() -> None:

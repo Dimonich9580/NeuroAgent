@@ -1,5 +1,5 @@
-# Dockerfile.worker — образ кластерного воркера KAI9000.
-# Сборка: docker build -f cluster/Dockerfile.worker -t ghcr.io/dimonich9580/kai9000-worker:1.0.0 .
+# Dockerfile.worker — образ кластерного воркера Dimonich.
+# Сборка: docker build -f cluster/Dockerfile.worker -t ghcr.io/dimonich9580/dimonich-worker:1.0.0 .
 # Запуск: см. k8s-cluster-worker.yaml
 #
 # Намеренно slim и без curl: проверка K8s API из пода идёт через python stdlib
@@ -17,15 +17,15 @@ COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt && \
     rm -rf /root/.cache/pip
 
-# Код воркера и ядра KAI9000
+# Код воркера и ядра Dimonich
 COPY cluster/handler.py /app/cluster/handler.py
 COPY cluster/worker_entry.py /app/cluster/worker_entry.py
-COPY kai9000/ /app/kai9000/
+COPY Dimonich/ /app/Dimonich/
 
 # Non-root пользователь
 RUN useradd -u 1000 -m -s /bin/bash worker && \
-    mkdir -p /home/worker/.kai9000 && \
-    chown -R worker:worker /app /home/worker/.kai9000
+    mkdir -p /home/worker/.dimonich && \
+    chown -R worker:worker /app /home/worker/.dimonich
 
 USER worker
 

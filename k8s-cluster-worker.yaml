@@ -3,7 +3,7 @@
 #
 # Секреты создаются отдельно (не в git):
 #   kubectl -n ml-system create secret generic dimonich-worker \
-#     --from-literal=KAI9000_REDIS_URL='redis://redis:6379/0' \
+#     --from-literal=DIMONICH_REDIS_URL='redis://redis:6379/0' \
 #     --from-literal=KUBEFLOW_TOKEN='<sa-jwt-или-oidc-токен>'
 apiVersion: v1
 kind: Namespace
@@ -80,11 +80,11 @@ spec:
           imagePullPolicy: IfNotPresent
           command: ["python", "-m", "cluster.worker_entry"]
           env:
-            - name: dimonich_REDIS_URL
+            - name: DIMONICH_REDIS_URL
               valueFrom:
                 secretKeyRef:
                   name: dimonich-worker
-                  key: dimonich_REDIS_URL
+                  key: DIMONICH_REDIS_URL
             - name: KUBEFLOW_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -92,7 +92,7 @@ spec:
                   key: KUBEFLOW_TOKEN
                   optional: true
             # XREADGROUP consumer: имя пода уникально в consumer group
-            - name: dimonich_CONSUMER
+            - name: DIMONICH_CONSUMER
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
@@ -108,11 +108,11 @@ spec:
               value: "Deployment"
             - name: SCALE_TARGET_NAME
               value: "prod-model"
-            - name: dimonich_CLUSTER_ALERT_WEBHOOK
+            - name: DIMONICH_CLUSTER_ALERT_WEBHOOK
               valueFrom:
                 secretKeyRef:
                   name: dimonich-worker
-                  key: dimonich_CLUSTER_ALERT_WEBHOOK
+                  key: DIMONICH_CLUSTER_ALERT_WEBHOOK
                   optional: true
           resources:
             requests:

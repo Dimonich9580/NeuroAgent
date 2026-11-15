@@ -1,11 +1,11 @@
-# smoke.py — запускать из корня проекта, где лежит kai9000/
+# smoke.py — запускать из корня проекта, где лежит Dimonich/
 import asyncio
 import json
 import pathlib
 import tempfile
 from datetime import datetime, timedelta, timezone
 
-from kai9000.core import KAI9000Config, Kai9000Agent, ModelMetrics
+from Dimonich.core import DimonichConfig, DimonichAgent, ModelMetrics
 
 
 class FakeSource:
@@ -45,7 +45,7 @@ class FakeQueue:
 async def main():
     with tempfile.TemporaryDirectory() as tmp:
         d = pathlib.Path(tmp)
-        cfg = KAI9000Config(
+        cfg = DimonichConfig(
             state_path=d / "state.json",
             dry_run=False,
             min_action_interval=timedelta(seconds=0),
@@ -53,7 +53,7 @@ async def main():
         )
         source = FakeSource()
         queue = FakeQueue(ok=True)
-        agent = Kai9000Agent(cfg, source, model_id="prod-model")
+        agent = DimonichAgent(cfg, source, model_id="prod-model")
         agent.attach_queue(queue)
 
         task = asyncio.create_task(agent.run())

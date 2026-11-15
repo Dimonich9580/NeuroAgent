@@ -2,13 +2,13 @@
 # cluster-checks.sh — четыре проверки перед включением воркера.
 # Шаг 1 блокирует остальные: без pydantic-settings 2.x воркер не стартует.
 #
-#   NS=ml-system DEPLOY=kai9000-worker ./cluster-checks.sh
+#   NS=ml-system DEPLOY=dimonich-worker ./cluster-checks.sh
 #   ./cluster-checks.sh --only 2
 #   APPLY_POLICY=1 ./cluster-checks.sh
 set -uo pipefail
 
 NS="${NS:-ml-system}"
-DEPLOY="${DEPLOY:-kai9000-worker}"
+DEPLOY="${DEPLOY:-dimonich-worker}"
 KUBEFLOW_URL="${KUBEFLOW_URL:-http://ml-pipeline.ml-pipeline.svc.cluster.local:8888}"
 KUBEFLOW_TOKEN="${KUBEFLOW_TOKEN:-}"
 REDIS_HOST="${REDIS_HOST:-redis.${NS}.svc.cluster.local}"
@@ -58,7 +58,7 @@ step1() {
         return 0
     fi
     if [ "$major" = "1" ]; then
-        fail "pydantic-settings ${ver} — это 1.x; KAI9000Config требует 2.x (SettingsConfigDict)"
+        fail "pydantic-settings ${ver} — это 1.x; DimonichConfig требует 2.x (SettingsConfigDict)"
         warn "либо >=2,<3 в образе, либо откат config.py на v1 API"
         return 1
     fi

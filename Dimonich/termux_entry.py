@@ -1,4 +1,4 @@
-# kai9000/termux_entry.py — Termux-обёртка KAI9000
+# Dimonich/termux_entry.py — Termux-обёртка Dimonich
 from __future__ import annotations
 
 import asyncio
@@ -6,6 +6,7 @@ import json
 import logging
 import logging.handlers
 import os
+import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,18 +14,44 @@ from typing import Optional
 
 import httpx
 
-from kai9000.core import (
-    KAI9000Config,
-    Kai9000Agent,
+from Dimonich.core import (
+    DimonichConfig,
+    DimonichAgent,
     MetricsSource,
     ModelMetrics,
 )
 
-log = logging.getLogger("kai9000.termux")
+log = logging.getLogger("dimonich.termux")
 
 HOME = Path.home()
-STATE_DIR = HOME / ".kai9000"
+STATE_DIR = HOME / ".dimonich"
 STATE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _migrate_legacy_state() -> None:
+    """Переносит ~/.kai9000 в ~/.dimonich при первом старте после переименования.
+
+    Копия, не rename: старый каталог остаётся как точка отката на один релиз.
+    Существующий файл в новом каталоге не перетирается — приоритет у текущих данных.
+    """
+    legacy = HOME / ".kai9000"
+    if not legacy.is_dir():
+        return
+    for item in legacy.iterdir():
+        if not item.is_file():
+            continue
+        target = STATE_DIR / item.name
+        if target.exists():
+            continue
+        try:
+            shutil.copy2(item, target)
+            log.info("state_migrated from=%s to=%s", item.name, target)
+        except OSError as exc:
+            log.warning("state_migrate_failed file=%s err=%s", item.name, exc)
+
+
+_migrate_legacy_state()
+
 LOG_PATH = STATE_DIR / "agent.log"
 METRICS_FILE = STATE_DIR / "metrics.json"
 
@@ -159,7 +186,7 @@ def _wrap_enqueue(queue, throttle: EnqueueAlertThrottle) -> None:
     queue.enqueue = _wrapped  # type: ignore[assignment]
 
 
-async def _alert_watcher(agent: Kai9000Agent,
+async def _alert_watcher(agent: DimonichAgent,
                          throttle: EnqueueAlertThrottle,
                          stop: asyncio.Event) -> None:
     while not stop.is_set():
@@ -170,7 +197,7 @@ async def _alert_watcher(agent: Kai9000Agent,
             pass
         if not throttle.should_alert():
             continue
-        msg = (f"KAI9000: {throttle.fails} enqueue failures in last "
+        msg = (f"Dimonich: {throttle.fails} enqueue failures in last "
                f"window — Redis tunnel down?")
         log.error(msg)
         send = getattr(agent, "_send_alert", None)
@@ -183,7 +210,7 @@ async def _alert_watcher(agent: Kai9000Agent,
 
 async def main() -> None:
     _setup_logging()
-    cfg = KAI9000Config(state_path=STATE_DIR / "state.json")
+    cfg = DimonichConfig(state_path=STATE_DIR / "state.json")
     cfg.state_path.parent.mkdir(parents=True, exist_ok=True)
 
     if METRICS_FILE.exists():
@@ -193,12 +220,12 @@ async def main() -> None:
         source = HttpMetricsSource("http://127.0.0.1:9090")
         log.info("metrics_source=http (ssh tunnel expected on :9090)")
 
-    agent = Kai9000Agent(cfg, source, model_id="prod-model")
+    agent = DimonichAgent(cfg, source, model_id="prod-model")
 
     throttle = EnqueueAlertThrottle(window_s=ALERT_WINDOW_S)
-    redis_url = os.environ.get("KAI9000_REDIS_URL")
+    redis_url = os.environ.get("DIMONICH_REDIS_URL")
     if redis_url:
-        from kai9000.queue import StreamActionQueue
+        from Dimonich.queue import StreamActionQueue
         queue = StreamActionQueue(redis_url)
         attach = getattr(agent, "attach_queue", None)
         if callable(attach):
@@ -206,9 +233,9 @@ async def main() -> None:
         else:
             agent.queue = queue  # type: ignore[attr-defined]
         _wrap_enqueue(queue, throttle)
-        log.info("action_queue=redis stream=kai9000:actions")
+        log.info("action_queue=redis stream=dimonich:actions")
     else:
-        log.warning("KAI9000_REDIS_URL not set — actions are audit-only")
+        log.warning("DIMONICH_REDIS_URL not set — actions are audit-only")
 
     stop = asyncio.Event()
     watcher = asyncio.create_task(

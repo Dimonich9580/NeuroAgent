@@ -1,4 +1,4 @@
-# kai9000/queue.py — Redis Streams коннектор
+# Dimonich/queue.py — Redis Streams коннектор
 #
 # Писатель (телефон, Termux) и воркер (кластер) в одном модуле.
 # on_shutdown-хук вызывается из run().finally ДО закрытия Redis-клиента
@@ -14,13 +14,13 @@ from typing import Awaitable, Callable, Optional
 
 import redis.asyncio as redis
 
-log = logging.getLogger("kai9000.queue")
+log = logging.getLogger("dimonich.queue")
 
 Handler = Callable[[dict], Awaitable[None]]
 ShutdownHook = Callable[[], Awaitable[None]]
 
-DEFAULT_STREAM = "kai9000:actions"
-DEFAULT_GROUP = "kai9000-workers"
+DEFAULT_STREAM = "dimonich:actions"
+DEFAULT_GROUP = "dimonich-workers"
 
 __all__ = [
     "StreamActionQueue",

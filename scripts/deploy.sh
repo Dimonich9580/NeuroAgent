@@ -7,8 +7,8 @@
 set -euo pipefail
 
 NS="${NS:-ml-system}"
-DEPLOY="${DEPLOY:-kai9000-worker}"
-IMAGE="${IMAGE:-ghcr.io/dimonich9580/kai9000-worker:1.0.0}"
+DEPLOY="${DEPLOY:-dimonich-worker}"
+IMAGE="${IMAGE:-ghcr.io/dimonich9580/dimonich-worker:1.0.0}"
 GHCR_USER="${GHCR_USER:-Dimonich9580}"
 REDIS_URL="${REDIS_URL:-}"
 KFP_TOKEN="${KFP_TOKEN:-}"
@@ -49,9 +49,9 @@ echo "[deploy] ok: $IMAGE в registry"
 step "2. Secret ${DEPLOY}"
 [ -n "$REDIS_URL" ] || die "REDIS_URL не задан"
 kubectl -n "$NS" create secret generic "$DEPLOY" \
-    --from-literal=KAI9000_REDIS_URL="$REDIS_URL" \
+    --from-literal=DIMONICH_REDIS_URL="$REDIS_URL" \
     --from-literal=KUBEFLOW_TOKEN="$KFP_TOKEN" \
-    --from-literal=KAI9000_CLUSTER_ALERT_WEBHOOK="$CLUSTER_ALERT" \
+    --from-literal=DIMONICH_CLUSTER_ALERT_WEBHOOK="$CLUSTER_ALERT" \
     --dry-run=client -o yaml | kubectl apply -f - || die "secret apply"
 
 step "2b. Apply k8s-cluster-worker.yaml"

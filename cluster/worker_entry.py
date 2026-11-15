@@ -6,10 +6,10 @@ import logging
 import os
 import signal
 
-from kai9000.queue import StreamActionWorker
+from Dimonich.queue import StreamActionWorker
 from cluster.handler import HandlerDeps, make_handler
 
-log = logging.getLogger("kai9000.cluster_worker")
+log = logging.getLogger("dimonich.cluster_worker")
 
 
 async def main() -> None:
@@ -19,7 +19,7 @@ async def main() -> None:
     )
 
     deps = HandlerDeps(
-        redis_url=os.environ.get("KAI9000_REDIS_URL",
+        redis_url=os.environ.get("DIMONICH_REDIS_URL",
                                  "redis://redis:6379/0"),
         kubeflow_url=os.environ.get("KUBEFLOW_URL",
                                     "http://ml-pipeline:8888"),
@@ -30,7 +30,7 @@ async def main() -> None:
         kserve_isvc=os.environ.get("KSERVE_ISVC", "prod-model"),
         scale_target_kind=os.environ.get("SCALE_TARGET_KIND", "Deployment"),
         scale_target_name=os.environ.get("SCALE_TARGET_NAME", "prod-model"),
-        alert_webhook=os.environ.get("KAI9000_CLUSTER_ALERT_WEBHOOK"),
+        alert_webhook=os.environ.get("DIMONICH_CLUSTER_ALERT_WEBHOOK"),
     )
 
     handler = make_handler(deps)
@@ -40,7 +40,7 @@ async def main() -> None:
 
     worker = StreamActionWorker(
         url=deps.redis_url,
-        consumer=os.environ.get("KAI9000_CONSUMER", "worker-1"),
+        consumer=os.environ.get("DIMONICH_CONSUMER", "worker-1"),
         on_shutdown=aclose,
     )
 

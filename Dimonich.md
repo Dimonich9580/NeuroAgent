@@ -36,7 +36,7 @@ K8s API, подтверждает через XACK. Не решает — исп�
 └──────────┬───────────┘ └────────────▲─────────────┘
 │ XADD │ XREADGROUP
 └─── SSH-туннель ──→ Redis Stream ←──────┘
-kai9000:actions
+dimonich:actions
 
 Idempotency: Redis SET NX EX по action_id (pending → done)
 Каналы alert: телефонный (через туннель) + кластерный (из пода)
@@ -58,8 +58,8 @@ text
 
 | Файл | Роль |
 |------|------|
-| `Dimonich/config.py` | `KAI9000Config` (BaseSettings, extra="ignore") |
-| `Dimonich/core.py` | `Kai9000Agent`, `MetricsSource`, `ModelMetrics`, `_LockedState` |
+| `Dimonich/config.py` | `DimonichConfig` (BaseSettings, extra="ignore") |
+| `Dimonich/core.py` | `DimonichAgent`, `MetricsSource`, `ModelMetrics`, `_LockedState` |
 | `Dimonich/queue.py` | `StreamActionQueue` (писатель) + `StreamActionWorker` (читатель) |
 | `Dimonich/termux_entry.py` | точка входа Termux + `FileMetricsSource` + `HttpMetricsSource` + alert-throttle |
 | `cluster/handler.py` | `HandlerDeps`, `make_handler`, KFP/KServe/scale, alert |
@@ -87,16 +87,16 @@ from typing import Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class KAI9000Config(BaseSettings):
-    """Конфиг KAI9000. Читается из окружения с префиксом Dimonich_.
+class DimonichConfig(BaseSettings):
+    """Конфиг Dimonich. Читается из окружения с префиксом Dimonich_.
 
-    Незнакомые KAI9000_* переменные игнорируются (extra="ignore"):
-    Dimonich_REDIS_URL, Dimonich_CONSUMER и подобные остаются обычными
+    Незнакомые DIMONICH_* переменные игнорируются (extra="ignore"):
+    DIMONICH_REDIS_URL, DIMONICH_CONSUMER и подобные остаются обычными
     env-переменными для termux_entry/worker_entry и в конфиг не попадают.
     """
 
     model_config = SettingsConfigDict(
-        env_prefix="Dimonich_",
+        env_prefix="DIMONICH_",
         extra="ignore",
         case_sensitive=False,
     )
@@ -131,16 +131,16 @@ class KAI9000Config(BaseSettings):
     }
 
     # Дефолт writable без root: /var/lib/Dimonich недоступен в Termux
-    # и в non-root контейнере. termux_entry переопределяет на ~/.kai9000/state.json,
-    # кластерный воркер KAI9000Config не создаёт вообще.
-    state_path: Path = Path.home() / ".kai9000" / "state.json"
+    # и в non-root контейнере. termux_entry переопределяет на ~/.dimonich/state.json,
+    # кластерный воркер DimonichConfig не создаёт вообще.
+    state_path: Path = Path.home() / ".dimonich" / "state.json"
     alert_webhook: Optional[str] = None
-4.2 kai9000/core.py
+4.2 Dimonich/core.py
 python
-# kai9000/core.py — финал
+# Dimonich/core.py — финал
 #
 # Патчи, сведённые в этом файле:
-#   • KAI9000Config импортируется из kai9000.config (единственное
+#   • DimonichConfig импортируется из Dimonich.config (единственное
 #     объявление класса живёт там, с extra="ignore")
 #   • StreamActionQueue под TYPE_CHECKING: redis не тянется в Termux,
 #     пока очередь не подключена
@@ -166,12 +166,12 @@ from typing import TYPE_CHECKING, Callable, Optional, Protocol
 
 from pydantic import BaseModel
 
-from kai9000.config import KAI9000Config
+from Dimonich.config import DimonichConfig
 
 if TYPE_CHECKING:  # без жёсткой зависимости от redis в Termux
-    from kai9000.queue import StreamActionQueue
+    from Dimonich.queue import StreamActionQueue
 
-log = logging.getLogger("kai9000")
+log = logging.getLogger("dimonich")
 
 
 def _sha(s: str) -> str:
@@ -349,8 +349,8 @@ class _LockedState:
             raise
 
 
-class Kai9000Agent:
-    def __init__(self, config: KAI9000Config, source: MetricsSource,
+class DimonichAgent:
+    def __init__(self, config: DimonichConfig, source: MetricsSource,
                  model_id: str = "prod-model"):
         self.config = config
         self.source = source
@@ -735,9 +735,9 @@ class Kai9000Agent:
         if i + 1 < len(order):
             return order[i + 1]
         return None
-4.3 kai9000/queue.py
+4.3 Dimonich/queue.py
 python
-# kai9000/queue.py — Redis Streams коннектор
+# Dimonich/queue.py — Redis Streams коннектор
 #
 # Писатель (телефон, Termux) и воркер (кластер) в одном модуле.
 # on_shutdown-хук вызывается из run().finally ДО закрытия Redis-клиента
@@ -753,13 +753,13 @@ from typing import Awaitable, Callable, Optional
 
 import redis.asyncio as redis
 
-log = logging.getLogger("kai9000.queue")
+log = logging.getLogger("dimonich.queue")
 
 Handler = Callable[[dict], Awaitable[None]]
 ShutdownHook = Callable[[], Awaitable[None]]
 
-DEFAULT_STREAM = "kai9000:actions"
-DEFAULT_GROUP = "kai9000-workers"
+DEFAULT_STREAM = "dimonich:actions"
+DEFAULT_GROUP = "dimonich-workers"
 
 __all__ = [
     "StreamActionQueue",
@@ -940,9 +940,9 @@ class StreamActionWorker:
         if self._client is not None:
             await self._client.aclose()
             self._client = None
-4.4 kai9000/termux_entry.py
+4.4 Dimonich/termux_entry.py
 python
-# kai9000/termux_entry.py — Termux-обёртка KAI9000
+# Dimonich/termux_entry.py — Termux-обёртка Dimonich
 from __future__ import annotations
 
 import asyncio
@@ -950,6 +950,7 @@ import json
 import logging
 import logging.handlers
 import os
+import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -957,18 +958,44 @@ from typing import Optional
 
 import httpx
 
-from kai9000.core import (
-    KAI9000Config,
-    Kai9000Agent,
+from Dimonich.core import (
+    DimonichConfig,
+    DimonichAgent,
     MetricsSource,
     ModelMetrics,
 )
 
-log = logging.getLogger("kai9000.termux")
+log = logging.getLogger("dimonich.termux")
 
 HOME = Path.home()
-STATE_DIR = HOME / ".kai9000"
+STATE_DIR = HOME / ".dimonich"
 STATE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _migrate_legacy_state() -> None:
+    """Переносит ~/.kai9000 в ~/.dimonich при первом старте после переименования.
+
+    Копия, не rename: старый каталог остаётся как точка отката на один релиз.
+    Существующий файл в новом каталоге не перетирается — приоритет у текущих данных.
+    """
+    legacy = HOME / ".kai9000"
+    if not legacy.is_dir():
+        return
+    for item in legacy.iterdir():
+        if not item.is_file():
+            continue
+        target = STATE_DIR / item.name
+        if target.exists():
+            continue
+        try:
+            shutil.copy2(item, target)
+            log.info("state_migrated from=%s to=%s", item.name, target)
+        except OSError as exc:
+            log.warning("state_migrate_failed file=%s err=%s", item.name, exc)
+
+
+_migrate_legacy_state()
+
 LOG_PATH = STATE_DIR / "agent.log"
 METRICS_FILE = STATE_DIR / "metrics.json"
 
@@ -1103,7 +1130,7 @@ def _wrap_enqueue(queue, throttle: EnqueueAlertThrottle) -> None:
     queue.enqueue = _wrapped  # type: ignore[assignment]
 
 
-async def _alert_watcher(agent: Kai9000Agent,
+async def _alert_watcher(agent: DimonichAgent,
                          throttle: EnqueueAlertThrottle,
                          stop: asyncio.Event) -> None:
     while not stop.is_set():
@@ -1114,7 +1141,7 @@ async def _alert_watcher(agent: Kai9000Agent,
             pass
         if not throttle.should_alert():
             continue
-        msg = (f"KAI9000: {throttle.fails} enqueue failures in last "
+        msg = (f"Dimonich: {throttle.fails} enqueue failures in last "
                f"window — Redis tunnel down?")
         log.error(msg)
         send = getattr(agent, "_send_alert", None)
@@ -1127,7 +1154,7 @@ async def _alert_watcher(agent: Kai9000Agent,
 
 async def main() -> None:
     _setup_logging()
-    cfg = KAI9000Config(state_path=STATE_DIR / "state.json")
+    cfg = DimonichConfig(state_path=STATE_DIR / "state.json")
     cfg.state_path.parent.mkdir(parents=True, exist_ok=True)
 
     if METRICS_FILE.exists():
@@ -1137,12 +1164,12 @@ async def main() -> None:
         source = HttpMetricsSource("http://127.0.0.1:9090")
         log.info("metrics_source=http (ssh tunnel expected on :9090)")
 
-    agent = Kai9000Agent(cfg, source, model_id="prod-model")
+    agent = DimonichAgent(cfg, source, model_id="prod-model")
 
     throttle = EnqueueAlertThrottle(window_s=ALERT_WINDOW_S)
-    redis_url = os.environ.get("KAI9000_REDIS_URL")
+    redis_url = os.environ.get("DIMONICH_REDIS_URL")
     if redis_url:
-        from kai9000.queue import StreamActionQueue
+        from Dimonich.queue import StreamActionQueue
         queue = StreamActionQueue(redis_url)
         attach = getattr(agent, "attach_queue", None)
         if callable(attach):
@@ -1150,9 +1177,9 @@ async def main() -> None:
         else:
             agent.queue = queue  # type: ignore[attr-defined]
         _wrap_enqueue(queue, throttle)
-        log.info("action_queue=redis stream=kai9000:actions")
+        log.info("action_queue=redis stream=dimonich:actions")
     else:
-        log.warning("KAI9000_REDIS_URL not set — actions are audit-only")
+        log.warning("DIMONICH_REDIS_URL not set — actions are audit-only")
 
     stop = asyncio.Event()
     watcher = asyncio.create_task(
@@ -1191,9 +1218,9 @@ from typing import Optional
 import httpx
 import redis.asyncio as redis
 
-log = logging.getLogger("kai9000.handler")
+log = logging.getLogger("dimonich.handler")
 
-APPLIED_KEY = "kai9000:applied"
+APPLIED_KEY = "dimonich:applied"
 APPLIED_TTL_S = 7 * 24 * 3600
 
 SA_DIR = "/var/run/secrets/kubernetes.io/serviceaccount"
@@ -1274,7 +1301,7 @@ async def _k8s_patch(client: httpx.AsyncClient, deps: HandlerDeps,
 
 async def _kubeflow_run(client: httpx.AsyncClient, deps: HandlerDeps,
                         action_id: str, params: dict) -> dict:
-    name = f"kai9000-{action_id}"
+    name = f"dimonich-{action_id}"
     headers = {"Authorization": f"Bearer {deps.kubeflow_token}"}
     r = await client.get(f"{deps.kubeflow_url}/apis/v2beta1/runs",
                          params={"filter": f'display_name = "{name}"'},
@@ -1302,8 +1329,8 @@ async def _kserve_patch_arch(client: httpx.AsyncClient, deps: HandlerDeps,
                              target_arch: str) -> dict:
     patch = {
         "metadata": {"annotations": {
-            "kai9000/action-id": action_id,
-            "kai9000/arch": target_arch,
+            "dimonich/action-id": action_id,
+            "dimonich/arch": target_arch,
         }},
         "spec": {"predictor": {"model": {
             "args": ["--arch", target_arch],
@@ -1320,8 +1347,8 @@ async def _kserve_rollback(client: httpx.AsyncClient, deps: HandlerDeps,
                            target_version: str) -> dict:
     patch = {
         "metadata": {"annotations": {
-            "kai9000/action-id": action_id,
-            "kai9000/rollback-to": target_version,
+            "dimonich/action-id": action_id,
+            "dimonich/rollback-to": target_version,
         }},
         "spec": {"predictor": {"model": {
             "env": [{"name": "MODEL_VERSION", "value": target_version}],
@@ -1485,10 +1512,10 @@ import logging
 import os
 import signal
 
-from kai9000.queue import StreamActionWorker
+from Dimonich.queue import StreamActionWorker
 from cluster.handler import HandlerDeps, make_handler
 
-log = logging.getLogger("kai9000.cluster_worker")
+log = logging.getLogger("dimonich.cluster_worker")
 
 
 async def main() -> None:
@@ -1498,7 +1525,7 @@ async def main() -> None:
     )
 
     deps = HandlerDeps(
-        redis_url=os.environ.get("KAI9000_REDIS_URL",
+        redis_url=os.environ.get("DIMONICH_REDIS_URL",
                                  "redis://redis:6379/0"),
         kubeflow_url=os.environ.get("KUBEFLOW_URL",
                                     "http://ml-pipeline:8888"),
@@ -1509,7 +1536,7 @@ async def main() -> None:
         kserve_isvc=os.environ.get("KSERVE_ISVC", "prod-model"),
         scale_target_kind=os.environ.get("SCALE_TARGET_KIND", "Deployment"),
         scale_target_name=os.environ.get("SCALE_TARGET_NAME", "prod-model"),
-        alert_webhook=os.environ.get("KAI9000_CLUSTER_ALERT_WEBHOOK"),
+        alert_webhook=os.environ.get("DIMONICH_CLUSTER_ALERT_WEBHOOK"),
     )
 
     handler = make_handler(deps)
@@ -1519,7 +1546,7 @@ async def main() -> None:
 
     worker = StreamActionWorker(
         url=deps.redis_url,
-        consumer=os.environ.get("KAI9000_CONSUMER", "worker-1"),
+        consumer=os.environ.get("DIMONICH_CONSUMER", "worker-1"),
         on_shutdown=aclose,
     )
 
@@ -1538,14 +1565,14 @@ if __name__ == "__main__":
     asyncio.run(main())
 4.7 smoke.py
 python
-# smoke.py — запускать из корня проекта, где лежит kai9000/
+# smoke.py — запускать из корня проекта, где лежит Dimonich/
 import asyncio
 import json
 import pathlib
 import tempfile
 from datetime import datetime, timedelta, timezone
 
-from kai9000.core import KAI9000Config, Kai9000Agent, ModelMetrics
+from Dimonich.core import DimonichConfig, DimonichAgent, ModelMetrics
 
 
 class FakeSource:
@@ -1585,7 +1612,7 @@ class FakeQueue:
 async def main():
     with tempfile.TemporaryDirectory() as tmp:
         d = pathlib.Path(tmp)
-        cfg = KAI9000Config(
+        cfg = DimonichConfig(
             state_path=d / "state.json",
             dry_run=False,
             min_action_interval=timedelta(seconds=0),
@@ -1593,7 +1620,7 @@ async def main():
         )
         source = FakeSource()
         queue = FakeQueue(ok=True)
-        agent = Kai9000Agent(cfg, source, model_id="prod-model")
+        agent = DimonichAgent(cfg, source, model_id="prod-model")
         agent.attach_queue(queue)
 
         task = asyncio.create_task(agent.run())
@@ -1628,8 +1655,8 @@ pkg install -y python python-pip python-numpy git openssh tmux termux-api \
 pip install --upgrade pip
 pip install httpx pydantic pydantic-settings redis
 
-mkdir -p ~/.kai9000
-cat > ~/.kai9000/metrics.json <<'EOF'
+mkdir -p ~/.dimonich
+cat > ~/.dimonich/metrics.json <<'EOF'
 {"model_id":"prod-model","accuracy":0.91,"latency_p99_ms":48,
  "cost_per_1k_usd":0.07,"drift_score":0.12}
 EOF
@@ -1641,8 +1668,8 @@ ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
     -L 127.0.0.1:6379:redis:6379 \
     -L 127.0.0.1:9090:prometheus:9090 user@cluster-host &
 
-export KAI9000_REDIS_URL="redis://127.0.0.1:6379/0"
-tmux new -s kai9000 -c ~/kai9000 'python -m kai9000.termux_entry'
+export DIMONICH_REDIS_URL="redis://127.0.0.1:6379/0"
+tmux new -s dimonich -c ~/NeuroAgent 'python -m Dimonich.termux_entry'
 5.2 APK (Kivy-пульт)
 Требуется Linux-хост с JDK 17, Android SDK/NDK (buildozer качает сам),
 ~15 GB диска. Сборка на телефоне невозможна.
@@ -1650,18 +1677,18 @@ tmux new -s kai9000 -c ~/kai9000 'python -m kai9000.termux_entry'
 bash
 pip install buildozer cython
 buildozer -v android debug
-# → bin/kai9000-1.0.0-arm64-v8a-debug.apk
-Установка: adb install bin/kai9000-*.apk. Внутри: старт/стоп, dry_run,
+# → bin/dimonich-1.0.0-arm64-v8a-debug.apk
+Установка: adb install bin/dimonich-*.apk. Внутри: старт/стоп, dry_run,
 URL Redis (без SSH — APK без root не поднимает ssh -L в фоне; Redis
 должен быть доступен по rediss://), ручные действия, лог.
 
 5.3 Кластер (воркер)
 bash
 kubectl apply -f k8s-cluster-worker.yaml
-kubectl -n ml-system logs -f deploy/kai9000-worker
+kubectl -n ml-system logs -f deploy/dimonich-worker
 5.4 Смоук
 bash
-python -m py_compile kai9000/core.py && python -c "import kai9000.core; print('OK')"
+python -m py_compile Dimonich/core.py && python -c "import Dimonich.core; print('OK')"
 python smoke.py
 # → actions: ['retrain']
 #   enqueued: ['retrain']
@@ -1671,7 +1698,7 @@ cluster-checks.sh — четыре шага, шаг 1 блокирует ост�
 
 bash
 chmod +x cluster-checks.sh
-NS=ml-system DEPLOY=kai9000-worker ./cluster-checks.sh
+NS=ml-system DEPLOY=dimonich-worker ./cluster-checks.sh
 ./cluster-checks.sh --only 2
 APPLY_POLICY=1 ./cluster-checks.sh
 Шаг	Проверка	Ожидается	При провале
@@ -1702,7 +1729,7 @@ Termux при detach tmux шлёт SIGHUP — _install_signal_handlers
 ловит только SIGINT/SIGTERM. Либо tmux set-option -g destroy-unattached off,
 либо +signal.SIGHUP в core.py.
 
-Пул LLM (как у Kai со скриншота) в KAI9000 не участвует в _decide —
+Пул LLM (как у Kai со скриншота) в Dimonich не участвует в _decide —
 решения детерминированные. Если нужен чат-помощник оператора в APK —
 это отдельный llm_pool.py, не в контуре принятия решений.
 
@@ -1712,6 +1739,6 @@ Alert-каналы телефона и кластера дублируются, 
 
 text
 
-Один факт для исполнителя, который в MD не помещён в код, но помещён в разделы 1 и 7: `Kai9000Agent` детерминированный, пул LLM (если он есть в другом приложении на телефоне) к решениям отношения не имеет. Если исполнитель попытается встроить LLM в `_decide` — он сломает воспроизводимость canary-gate и rollback. Это архитектурное решение, а не вкусовое.
+Один факт для исполнителя, который в MD не помещён в код, но помещён в разделы 1 и 7: `DimonichAgent` детерминированный, пул LLM (если он есть в другом приложении на телефоне) к решениям отношения не имеет. Если исполнитель попытается встроить LLM в `_decide` — он сломает воспроизводимость canary-gate и rollback. Это архитектурное решение, а не вкусовое.
 
 Код в MD полный, файлы целиком, без обрывов. Каждый файл можно скопировать в свой путь и получить сходящуюся сборку.

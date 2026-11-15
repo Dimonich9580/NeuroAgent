@@ -1,7 +1,7 @@
 // file: apk/src/org/Dimonich/service/PythonService.java
 // target: Android API 33+, python-for-android bootstrap (SDK/SDL2)
 //
-// Foreground-сервис KAI9000. p4a уже умеет поднимать Python-поток из
+// Foreground-сервис Dimonich. p4a уже умеет поднимать Python-поток из
 // org.kivy.android.PythonService — здесь только поведение поверх:
 // STICKY (переживает выгрузку UI), постоянный канал уведомления и
 // корректная остановка по stopSelf().
@@ -17,8 +17,8 @@ import android.util.Log;
 
 public class PythonService extends org.kivy.android.PythonService {
 
-    private static final String TAG = "KAI9000Service";
-    private static final String CHANNEL_ID = "org.Dimonich.kai9000";
+    private static final String TAG = "DimonichService";
+    private static final String CHANNEL_ID = "org.Dimonich.dimonich";
 
     @Override
     public int startType() {
@@ -58,9 +58,9 @@ public class PythonService extends org.kivy.android.PythonService {
         }
         NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
-                "KAI9000 agent",
+                "Dimonich agent",
                 NotificationManager.IMPORTANCE_LOW);
-        channel.setDescription("Фоновый агент KAI9000: метрики и действия");
+        channel.setDescription("Фоновый агент Dimonich: метрики и действия");
         channel.setShowBadge(false);
         manager.createNotificationChannel(channel);
     }

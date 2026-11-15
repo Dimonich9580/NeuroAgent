@@ -70,11 +70,11 @@ CI (`.github/workflows/reproducible.yml`) собирает APK дважды в �
 
 ## Dimonich — MLOps-оркестратор
 
-Рядом с Android-приложением в репозитории лежит `dimonich/` — детерминированный
+Рядом с Android-приложением в репозитории лежит `Dimonich/` — детерминированный
 MLOps-оркестратор (retrain / rollback / scale / canary) с кластерным воркером и
 пультом для Termux/APK. Это отдельная подсистема, не связанная с кодом приложения.
 
-- Документация и переменные окружения: [`Dimonich/README.md`](kai9000/README.md)
+- Документация и переменные окружения: [`Dimonich/README.md`](Dimonich/README.md)
 - Локальная проверка без кластера: `python smoke.py` → `SMOKE OK`
 - Деплой на кластер: `scripts/deploy.sh` (Linux-хост с docker + kubectl)
 - Прогон на устройстве: `scripts/termux-smoke.sh` (внутри Termux)
@@ -82,4 +82,4 @@ MLOps-оркестратор (retrain / rollback / scale / canary) с класт
   docker build, cluster-checks на эфемерном kind-кластере
 - PR: [#3 `dimonich` → `main`](https://github.com/Dimonich9580/NeuroAgent/pull/3) — влит
 - Статус: проверено в CI и на kind; шаги `cluster-checks.sh` 2 и 4
-  (KFP, Redis, KServe) требуют реального кластера — см. `kai9000/README.md`
+  (KFP, Redis, KServe) требуют реального кластера — см. `Dimonich/README.md`

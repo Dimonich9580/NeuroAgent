@@ -7,16 +7,16 @@ from typing import Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class KAI9000Config(BaseSettings):
-    """Конфиг KAI9000. Читается из окружения с префиксом Dimonich_.
+class DimonichConfig(BaseSettings):
+    """Конфиг Dimonich. Читается из окружения с префиксом Dimonich_.
 
-    Незнакомые KAI9000_* переменные игнорируются (extra="ignore"):
-    Dimonich_REDIS_URL, Dimonich_CONSUMER и подобные остаются обычными
+    Незнакомые DIMONICH_* переменные игнорируются (extra="ignore"):
+    DIMONICH_REDIS_URL, DIMONICH_CONSUMER и подобные остаются обычными
     env-переменными для termux_entry/worker_entry и в конфиг не попадают.
     """
 
     model_config = SettingsConfigDict(
-        env_prefix="Dimonich_",
+        env_prefix="DIMONICH_",
         extra="ignore",
         case_sensitive=False,
     )
@@ -51,7 +51,7 @@ class KAI9000Config(BaseSettings):
     }
 
     # Дефолт writable без root: /var/lib/Dimonich недоступен в Termux
-    # и в non-root контейнере. termux_entry переопределяет на ~/.kai9000/state.json,
-    # кластерный воркер KAI9000Config не создаёт вообще.
-    state_path: Path = Path.home() / ".kai9000" / "state.json"
+    # и в non-root контейнере. termux_entry переопределяет на ~/.dimonich/state.json,
+    # кластерный воркер DimonichConfig не создаёт вообще.
+    state_path: Path = Path.home() / ".dimonich" / "state.json"
     alert_webhook: Optional[str] = None

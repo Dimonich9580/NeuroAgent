@@ -1,7 +1,7 @@
-# kai9000/core.py — финал
+# Dimonich/core.py — финал
 #
 # Патчи, сведённые в этом файле:
-#   • KAI9000Config импортируется из kai9000.config (единственное
+#   • DimonichConfig импортируется из Dimonich.config (единственное
 #     объявление класса живёт там, с extra="ignore")
 #   • StreamActionQueue под TYPE_CHECKING: redis не тянется в Termux,
 #     пока очередь не подключена
@@ -27,12 +27,12 @@ from typing import TYPE_CHECKING, Callable, Optional, Protocol
 
 from pydantic import BaseModel
 
-from kai9000.config import KAI9000Config
+from Dimonich.config import DimonichConfig
 
 if TYPE_CHECKING:  # без жёсткой зависимости от redis в Termux
-    from kai9000.queue import StreamActionQueue
+    from Dimonich.queue import StreamActionQueue
 
-log = logging.getLogger("kai9000")
+log = logging.getLogger("dimonich")
 
 
 def _sha(s: str) -> str:
@@ -210,8 +210,8 @@ class _LockedState:
             raise
 
 
-class Kai9000Agent:
-    def __init__(self, config: KAI9000Config, source: MetricsSource,
+class DimonichAgent:
+    def __init__(self, config: DimonichConfig, source: MetricsSource,
                  model_id: str = "prod-model"):
         self.config = config
         self.source = source
