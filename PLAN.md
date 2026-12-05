@@ -94,7 +94,7 @@
 |---|---|
 | Ядро (SSE-парсер, аккумулятор tool_calls, AgentLoop) — компиляция и тесты через kotlinc | ✅ 7/7 тестов |
 | Kotlin-компиляция всего модуля `:app` (Compose UI, сервисы, инструменты, JNI-обёртка) | ✅ `compileReleaseKotlin` успешна |
-| Юнит-тесты модуля `:app` (`testReleaseUnitTest`) | ✅ 11/11 (AgentLoop 3, SSE 2, аккумулятор 2, LocalToolCallParser 2, OpenAiClient с MockWebServer 2) |
+| Юнит-тесты модуля `:app` (`testReleaseUnitTest`) | ✅ 12/12 (AgentLoop 3, SSE 2, аккумулятор 2, LocalToolCallParser 2, OpenAiClient с MockWebServer 3) |
 | JNI-мост `neuro_llama_jni.cpp` против реальных заголовков `llama.h` (`g++ -fsyntax-only -Wall -Wextra`) | ✅ без ошибок и предупреждений |
 | Аудит зависимостей `scripts/check_no_proprietary.sh` | ✅ AUDIT PASSED |
 | Нативная сборка llama.cpp через NDK/CMake и линковка `libneuro_llama.so` | ✅ собрана (arm64-v8a 12.46 МБ, x86_64 12.66 МБ), оба ABI в APK |
@@ -107,14 +107,13 @@
 
 ## 6. Следующие шаги
 
-1. Закрыть нативную сборку и reproducible-проверку на машине с ≥8 ГБ RAM (или через CI).
-2. Ручное тестирование на устройстве: сценарий «включи Wi-Fi» через Shizuku, клики через AccessibilityService.
-3. Замер скорости локальной модели на устройстве 8 ГБ+ (Q4_K_M, 1–3B).
-4. Заполнить реальные URL репозитория в `fdroid/com.neuroagent.yml`, создать тег `v0.1.0`.
+1. Ручное тестирование на устройстве: сценарий «включи Wi-Fi» через Shizuku, клики через AccessibilityService.
+2. Замер скорости локальной модели на устройстве 8 ГБ+ (Q4_K_M, 1–3B).
+3. Создать тег `v0.1.0` и черновик release notes.
 
 ## 7. Сверка с ROADMAP.md
 
-Полный roadmap со статусами по каждому пункту: `ROADMAP.md`. Изменения после последней проверки: лимит шагов агента приведён к 5 (как в ROADMAP), во все `.kt` и `.cpp` добавлены лицензионные заголовки GPLv3. Юнит-тесты повторно прогнаны: 11/11.
+Полный roadmap со статусами по каждому пункту: `ROADMAP.md`. Изменения после последней проверки: лимит шагов агента приведён к 5 (как в ROADMAP), во все `.kt` и `.cpp` добавлены лицензионные заголовки GPLv3. Юнит-тесты повторно прогнаны: 12/12.
 
 ## 8. Проверки на сборку (последний проход)
 

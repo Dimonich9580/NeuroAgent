@@ -1,6 +1,6 @@
 # ROADMAP.md: разработка NeuroAgent
 
-> **Статус:** код всех этапов написан. Не выполнены: нативная сборка `.so`, сборка APK, reproducible-проверка, тесты на устройстве.
+> **Статус:** код всех этапов написан. Нативная сборка `.so`, сборка debug/release APK и reproducible-проверка **выполнены и подтверждены** (см. [PLAN.md](PLAN.md), разделы 8 и 9). Не выполнено: тесты на реальном устройстве.
 > Подробный фактический статус и проверки: см. [PLAN.md](PLAN.md), раздел 5.
 > **Цель:** автономный AI-агент для Android с Tool Calling, локальной LLM и публикацией в F-Droid.
 > **Срок:** 21 день (3 недели).
@@ -18,7 +18,7 @@
 - [x] `README.md`
 - [x] `LICENSE` (GPLv3, текст с gnu.org)
 - [x] Лицензионные заголовки во всех `.kt` и `.cpp`
-- [ ] `./gradlew assembleDebug` без варнингов. Собирается Kotlin-часть (`compileReleaseKotlin`); полная сборка с CMake не завершена из-за памяти песочницы
+- [x] `./gradlew assembleDebug` без варнингов. Полная сборка с CMake: `app-debug.apk` 35.4 МБ, оба ABI (`arm64-v8a` 12.46 МБ, `x86_64` 12.66 МБ) — см. [PLAN.md](PLAN.md), раздел 8
 - [x] Нет зависимостей GMS, Firebase, Crashlytics (проверяет `scripts/check_no_proprietary.sh`, аудит пройден)
 - [x] Структура: `app/src/main/java/com/neuroagent/`, `app/src/main/cpp/`, `scripts/`, `fdroid/`
 
