@@ -40,7 +40,7 @@ class NeuroAgentApp : Application() {
     val registry: ToolRegistry by lazy {
         ToolRegistry(
             listOf(
-                ScreenReaderTool(),
+                ScreenReaderTool(settings),
                 ActionExecutorTool(settings),
                 ShellExecutorTool(settings),
                 ShizukuControllerTool(settings),

@@ -42,8 +42,22 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Signing is opt-in: F-Droid signs itself, local release builds use the keystore
+            // passed through the environment. Absent credentials => unsigned APK, not a crash.
             signingConfig = signingConfigs.findByName("release")
             vcsInfo.include = false
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            val storePath = System.getenv("NEUROAGENT_KEYSTORE") ?: ""
+            if (storePath.isNotBlank()) {
+                storeFile = file(storePath)
+                storePassword = System.getenv("NEUROAGENT_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("NEUROAGENT_KEY_ALIAS")
+                keyPassword = System.getenv("NEUROAGENT_KEY_PASSWORD")
+            }
         }
     }
 

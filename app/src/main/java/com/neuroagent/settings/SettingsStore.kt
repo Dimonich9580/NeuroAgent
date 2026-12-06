@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import java.io.File
 
 /** One cloud model slot: OpenAI-compatible endpoint, key, model name. */
 data class CloudSlot(
@@ -34,6 +35,8 @@ sealed interface ProviderChoice {
  * Non-secret settings use the same encrypted file for simplicity.
  */
 class SettingsStore(context: Context) {
+
+    private val logDir = File(context.filesDir, "audit")
 
     private val prefs: SharedPreferences = run {
         val masterKey = MasterKey.Builder(context.applicationContext)
@@ -100,21 +103,40 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("perm.a11y_actions", false)
         set(value) { prefs.edit().putBoolean("perm.a11y_actions", value).apply() }
 
+    /**
+     * Reading the UI tree is a separate gate from acting on it: dumping the screen
+     * exposes third-party app content (messages, balances), so it must be opt-in on its own.
+     */
+    var allowAccessibilityRead: Boolean
+        get() = prefs.getBoolean("perm.a11y_read", false)
+        set(value) { prefs.edit().putBoolean("perm.a11y_read", value).apply() }
+
     fun appendAuditLog(source: String, command: String, exitCode: Int) {
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
         val line = "$stamp [$source] exit=$exitCode ${command.replace('\n', ' ').take(200)}"
-        val prev = prefs.getString("audit.log", "") ?: ""
-        val next = (prev.lineSequence().filter { it.isNotBlank() } + line).toList().takeLast(40).joinToString("\n")
-        prefs.edit().putString("audit.log", next).apply()
+        runCatching {
+            logDir.mkdirs()
+            val f = File(logDir, "audit.log")
+            if (f.length() > MAX_LOG_BYTES) {
+                val old = File(logDir, "audit.1.log")
+                if (old.exists()) old.delete()
+                f.renameTo(old)
+            }
+            f.appendText(line + "\n")
+        }
     }
 
-    fun auditLog(): String = prefs.getString("audit.log", "") ?: ""
+    fun auditLog(): String = runCatching {
+        val f = File(logDir, "audit.log")
+        if (!f.exists()) "" else f.readText().takeLast(MAX_LOG_BYTES)
+    }.getOrDefault("")
 
     fun clearAuditLog() {
-        prefs.edit().remove("audit.log").apply()
+        runCatching { logDir.listFiles()?.forEach { it.delete() } }
     }
 
     companion object {
+        private const val MAX_LOG_BYTES = 64 * 1024
         const val DEFAULT_SYSTEM_PROMPT =
             "Ты — NeuroAgent, автономный агент на Android. Для действий на устройстве используй инструменты. " +
                 "Сначала проверь состояние экрана, затем действуй, и после каждого действия проверяй результат. " +
