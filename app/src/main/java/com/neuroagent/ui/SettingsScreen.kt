@@ -81,6 +81,20 @@ fun SettingsScreen() {
     var mcpUrl by remember { mutableStateOf("") }
     var mcpToken by remember { mutableStateOf("") }
 
+    val requestCalendar = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        status = if (grants.values.all { it }) {
+            context.getString(R.string.settings_calendar_granted)
+        } else {
+            context.getString(R.string.settings_calendar_denied)
+        }
+    }
+
+    val requestNotifications = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+
     val pickModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
             status = context.getString(R.string.settings_copying_model)
@@ -243,6 +257,19 @@ fun SettingsScreen() {
         PermissionSwitch(stringResource(R.string.settings_perm_files), s.allowFileAccess) { s.allowFileAccess = it }
         PermissionSwitch(stringResource(R.string.settings_perm_memory), s.allowMemory) { s.allowMemory = it }
         PermissionSwitch(stringResource(R.string.settings_perm_subagents), s.allowSubagents) { s.allowSubagents = it }
+        PermissionSwitch(stringResource(R.string.settings_perm_web), s.allowWeb) { s.allowWeb = it }
+        PermissionSwitch(stringResource(R.string.settings_perm_calendar), s.allowCalendar) { s.allowCalendar = it }
+        PermissionSwitch(stringResource(R.string.settings_perm_schedules), s.allowSchedules) { s.allowSchedules = it }
+        Button(onClick = {
+            requestCalendar.launch(
+                arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR),
+            )
+        }) { Text(stringResource(R.string.settings_calendar_grant)) }
+        Button(onClick = {
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }) { Text(stringResource(R.string.settings_notifications_grant)) }
 
         Text(stringResource(R.string.settings_folders), modifier = Modifier.padding(top = 4.dp))
         if (roots.isEmpty()) {

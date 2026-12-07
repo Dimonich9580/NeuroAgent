@@ -54,6 +54,13 @@
     <string name="settings_perm_files">Доступ к файлам (только разрешённые папки)</string>
     <string name="settings_perm_memory">Долговременная память агента</string>
     <string name="settings_perm_subagents">Фоновые подагенты</string>
+    <string name="settings_perm_web">Веб-поиск и чтение страниц</string>
+    <string name="settings_perm_calendar">Календарь устройства</string>
+    <string name="settings_perm_schedules">Задачи по расписанию</string>
+    <string name="settings_calendar_grant">Разрешить календарь</string>
+    <string name="settings_calendar_granted">Доступ к календарю разрешён</string>
+    <string name="settings_calendar_denied">Доступ к календарю не выдан</string>
+    <string name="settings_notifications_grant">Разрешить уведомления</string>
     <string name="settings_folders">Разрешённые папки</string>
     <string name="settings_add_folder">Добавить папку</string>
     <string name="settings_remove_folder">Убрать</string>
@@ -75,6 +82,7 @@
     <string name="data_tasks">Журнал задач</string>
     <string name="data_tasks_empty">Задач пока нет</string>
     <string name="data_task_meta">%1$s · %2$s</string>
+    <string name="schedule_done">Задача: %1$s</string>
     <string name="settings_a11y_state">Accessibility: %1$s</string>
     <string name="settings_on">включён</string>
     <string name="settings_off">выключен</string>

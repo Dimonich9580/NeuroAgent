@@ -19,6 +19,9 @@
   - `file_read` / `file_write` / `file_list`: только внутри разрешённых папок (SAF);
   - `memory_save` / `memory_search`: долговременная память, по умолчанию локальная;
   - `subagent_start` / `subagent_status` / `subagent_stop`: фоновые задачи с отдельным стопом;
+  - `web_search` / `web_fetch`: поиск через DuckDuckGo и чтение страниц, под гейтом (выкл. по умолчанию);
+  - `calendar_list` / `calendar_create`: системный календарь (`CalendarContract`) с runtime-правами;
+  - `schedule_task` / `schedule_list` / `schedule_cancel`: отложенные задачи с уведомлением о результате;
   - инструменты MCP-серверов (`mcp_<server>_<tool>`): подключаются в Настройках, выключены по умолчанию.
 - **UI (Jetpack Compose, Material 3):** чат с Markdown, подсветкой кода и Chain of Thought; терминал с ANSI-цветами и историей; настройки с ключами, выбором GGUF и переключателями разрешений.
 
@@ -36,6 +39,8 @@ app/src/main/java/com/neuroagent/
   settings/  EncryptedSharedPreferences, миграции схемы
   data/      Room: сообщения, задачи, шаги, память; репозитории
   mcp/       Streamable-HTTP MCP-клиент, динамические инструменты
+  net/       поиск и очистка HTML (web_search / web_fetch)
+  schedule/  отложенные задачи: хранилище, будильники, приёмники
   agent/     Tool, ToolRegistry, AgentLoop, SubagentManager
   ui/        чат, данные, терминал, настройки, Markdown
 app/src/main/cpp/   JNI-мост к llama.cpp + CMakeLists.txt
@@ -48,10 +53,10 @@ fdroid/             метаданные для F-Droid
 ## Тесты
 
 ```bash
-./gradlew --no-daemon :app:testReleaseUnitTest   # 14 тестов
+./gradlew --no-daemon :app:testReleaseUnitTest   # 53 теста
 ```
 
-Покрытие: `AgentLoop` (вызов инструмента, неизвестный инструмент, лимит шагов), `SseParser`, `ToolCallAccumulator`, `LocalToolCallParser`, `OpenAiClient` (параллельные индексы `tool_calls`), `ProcessUtils` (отмена убивает дочерний процесс, таймаут не висит).
+Покрытие: `AgentLoop` (вызов инструмента, неизвестный инструмент, лимит шагов), `SseParser`, `ToolCallAccumulator`, `LocalToolCallParser`, `OpenAiClient` (параллельные индексы `tool_calls`), `ProcessUtils` (отмена убивает дочерний процесс, таймаут не висит), `ConversationStore`, `TaskState`, `JsonRpcCodec`, `HtmlText` (парсинг выдачи и очистка тегов), `ScheduleStore` (атомарность, монотонные id), `SubagentManager`.
 
 ## Сборка
 
@@ -78,6 +83,7 @@ CI (`.github/workflows/reproducible.yml`) собирает APK дважды в �
 - AccessibilityService на некоторых прошивках отключается системой. Включить его можно в «Спец. возможностях».
 - Wi-Fi и Bluetooth на Android 10+ нельзя переключить обычным API приложения. Для этого нужен Shizuku (`svc wifi enable`).
 - Локальные модели не имеют нативного tool calling. Вызовы идут через теги `<tool_call>` в тексте (см. `LocalToolCallParser`).
+- `web_fetch` принимает только `http`/`https`, но не блокирует приватные и внутренние IP: агент может обратиться к localhost или LAN-адресам, если они указаны. Для недоверенных моделей это стоит учитывать.
 
 ## Безопасность
 

@@ -50,6 +50,13 @@
     <string name="settings_perm_files">File access (allowed folders only)</string>
     <string name="settings_perm_memory">Long-term agent memory</string>
     <string name="settings_perm_subagents">Background subagents</string>
+    <string name="settings_perm_web">Web search and page reading</string>
+    <string name="settings_perm_calendar">Device calendar</string>
+    <string name="settings_perm_schedules">Scheduled tasks</string>
+    <string name="settings_calendar_grant">Allow calendar</string>
+    <string name="settings_calendar_granted">Calendar access granted</string>
+    <string name="settings_calendar_denied">Calendar access was not granted</string>
+    <string name="settings_notifications_grant">Allow notifications</string>
     <string name="settings_folders">Allowed folders</string>
     <string name="settings_add_folder">Add a folder</string>
     <string name="settings_remove_folder">Remove</string>
@@ -70,6 +77,7 @@
     <string name="data_tasks">Task log</string>
     <string name="data_tasks_empty">No tasks yet</string>
     <string name="data_task_meta">%1$s · %2$s</string>
+    <string name="schedule_done">Task: %1$s</string>
     <string name="settings_a11y_state">Accessibility: %1$s</string>
     <string name="settings_on">enabled</string>
     <string name="settings_off">disabled</string>

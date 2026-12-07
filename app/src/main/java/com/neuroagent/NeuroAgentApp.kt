@@ -23,18 +23,25 @@ import com.neuroagent.llm.ProviderRouter
 import com.neuroagent.mcp.McpManager
 import com.neuroagent.settings.SettingsStore
 import com.neuroagent.tools.ActionExecutorTool
+import com.neuroagent.tools.CalendarCreateTool
+import com.neuroagent.tools.CalendarListTool
 import com.neuroagent.tools.FileListTool
 import com.neuroagent.tools.FileReadTool
 import com.neuroagent.tools.FileWriteTool
 import com.neuroagent.tools.MemorySaveTool
 import com.neuroagent.tools.MemorySearchTool
 import com.neuroagent.tools.SafeFiles
+import com.neuroagent.tools.ScheduleCancelTool
+import com.neuroagent.tools.ScheduleListTool
+import com.neuroagent.tools.ScheduleTaskTool
 import com.neuroagent.tools.ScreenReaderTool
 import com.neuroagent.tools.ShellExecutorTool
 import com.neuroagent.tools.ShizukuControllerTool
 import com.neuroagent.tools.SubagentStartTool
 import com.neuroagent.tools.SubagentStatusTool
 import com.neuroagent.tools.SubagentStopTool
+import com.neuroagent.tools.WebFetchTool
+import com.neuroagent.tools.WebSearchTool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -110,6 +117,13 @@ class NeuroAgentApp : Application() {
                 SubagentStartTool(settings, subagents),
                 SubagentStatusTool(settings, subagents),
                 SubagentStopTool(settings, subagents),
+                WebSearchTool(settings, http),
+                WebFetchTool(settings, http),
+                CalendarListTool(this, settings),
+                CalendarCreateTool(this, settings),
+                ScheduleTaskTool(this, settings),
+                ScheduleListTool(this, settings),
+                ScheduleCancelTool(this, settings),
             ),
             dynamic = { mcp.tools() },
         )

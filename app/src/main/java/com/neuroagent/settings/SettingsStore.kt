@@ -181,6 +181,21 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("perm.subagents", false)
         set(value) { prefs.edit().putBoolean("perm.subagents", value).apply() }
 
+    /** Web search and page reading. Read-only network access, still opt-in. */
+    var allowWeb: Boolean
+        get() = prefs.getBoolean("perm.web", false)
+        set(value) { prefs.edit().putBoolean("perm.web", value).apply() }
+
+    /** Device calendar through CalendarContract; the runtime permission is separate. */
+    var allowCalendar: Boolean
+        get() = prefs.getBoolean("perm.calendar", false)
+        set(value) { prefs.edit().putBoolean("perm.calendar", value).apply() }
+
+    /** One-shot scheduled agent tasks. */
+    var allowSchedules: Boolean
+        get() = prefs.getBoolean("perm.schedules", false)
+        set(value) { prefs.edit().putBoolean("perm.schedules", value).apply() }
+
     /**
      * Configured MCP servers. Tokens are stored in the same JSON for simplicity; the file
      * itself is the EncryptedSharedPreferences-backed store, and the agent only sees the

@@ -45,15 +45,19 @@ class SubagentManager(
     private val jobs = ConcurrentHashMap<Long, Job>()
 
     /** Starts a task and returns its id immediately; the run continues in the background. */
-    suspend fun start(prompt: String, parentId: Long? = null): Long {
+    suspend fun start(
+        prompt: String,
+        parentId: Long? = null,
+        onFinished: ((TaskEntity) -> Unit)? = null,
+    ): Long {
         val now = System.currentTimeMillis()
         val id = sink.create(prompt, parentId, now)
         sink.markRunning(id, now)
-        jobs[id] = scope.launch { run(id, prompt) }
+        jobs[id] = scope.launch { run(id, prompt, onFinished) }
         return id
     }
 
-    private suspend fun run(id: Long, prompt: String) {
+    private suspend fun run(id: Long, prompt: String, onFinished: ((TaskEntity) -> Unit)? = null) {
         val history = listOf(
             ChatMessage(Role.SYSTEM, systemPrompt()),
             ChatMessage(Role.USER, prompt),
@@ -94,6 +98,9 @@ class SubagentManager(
             sink.finish(id, TaskState.FAILED, null, e.message ?: e::class.java.simpleName, System.currentTimeMillis())
         } finally {
             jobs.remove(id)
+            if (onFinished != null) {
+                runCatching { sink.byId(id)?.let(onFinished) }
+            }
         }
     }
 
