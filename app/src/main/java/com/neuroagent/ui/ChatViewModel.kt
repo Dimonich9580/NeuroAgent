@@ -142,8 +142,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
         job = viewModelScope.launch {
             val id = withContext(Dispatchers.IO) {
-                container.tasks.create(text).also { task ->
-                    container.tasks.markRunning(task)
+                container.tasks.create(text, null, System.currentTimeMillis()).also { task ->
+                    container.tasks.markRunning(task, System.currentTimeMillis())
                     repo.append(userMessage)
                 }
             }
@@ -174,7 +174,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         taskId = null
         viewModelScope.launch {
             withContext(NonCancellable + Dispatchers.IO) {
-                container.tasks.finish(id, state, result, error)
+                container.tasks.finish(id, state, result, error, System.currentTimeMillis())
             }
         }
     }
@@ -237,7 +237,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 val id = taskId
                 if (id != null) {
                     viewModelScope.launch(Dispatchers.IO) {
-                        container.tasks.appendStep(id, _state.value.step - 1, ev.call, ev.result)
+                        container.tasks.appendStep(id, _state.value.step - 1, ev.call, ev.result, System.currentTimeMillis())
                         repo.append(ChatMessage(Role.TOOL, ev.result.content, toolCallId = ev.call.id))
                     }
                 }

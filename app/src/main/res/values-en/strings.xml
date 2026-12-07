@@ -49,6 +49,7 @@
     <string name="settings_perm_a11y_actions">Act on the screen (clicks, input)</string>
     <string name="settings_perm_files">File access (allowed folders only)</string>
     <string name="settings_perm_memory">Long-term agent memory</string>
+    <string name="settings_perm_subagents">Background subagents</string>
     <string name="settings_folders">Allowed folders</string>
     <string name="settings_add_folder">Add a folder</string>
     <string name="settings_remove_folder">Remove</string>

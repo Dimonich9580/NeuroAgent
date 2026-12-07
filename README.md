@@ -18,6 +18,7 @@
   - `shizuku_controller`: команды с ADB-правами через Shizuku;
   - `file_read` / `file_write` / `file_list`: только внутри разрешённых папок (SAF);
   - `memory_save` / `memory_search`: долговременная память, по умолчанию локальная;
+  - `subagent_start` / `subagent_status` / `subagent_stop`: фоновые задачи с отдельным стопом;
   - инструменты MCP-серверов (`mcp_<server>_<tool>`): подключаются в Настройках, выключены по умолчанию.
 - **UI (Jetpack Compose, Material 3):** чат с Markdown, подсветкой кода и Chain of Thought; терминал с ANSI-цветами и историей; настройки с ключами, выбором GGUF и переключателями разрешений.
 
@@ -35,6 +36,7 @@ app/src/main/java/com/neuroagent/
   settings/  EncryptedSharedPreferences, миграции схемы
   data/      Room: сообщения, задачи, шаги, память; репозитории
   mcp/       Streamable-HTTP MCP-клиент, динамические инструменты
+  agent/     Tool, ToolRegistry, AgentLoop, SubagentManager
   ui/        чат, данные, терминал, настройки, Markdown
 app/src/main/cpp/   JNI-мост к llama.cpp + CMakeLists.txt
 third_party/llama.cpp  исходники llama.cpp (тег b11514, см. scripts/fetch_llama.sh)

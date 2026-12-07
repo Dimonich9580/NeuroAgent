@@ -242,6 +242,7 @@ fun SettingsScreen() {
         PermissionSwitch(stringResource(R.string.settings_perm_a11y_actions), s.allowAccessibilityActions) { s.allowAccessibilityActions = it }
         PermissionSwitch(stringResource(R.string.settings_perm_files), s.allowFileAccess) { s.allowFileAccess = it }
         PermissionSwitch(stringResource(R.string.settings_perm_memory), s.allowMemory) { s.allowMemory = it }
+        PermissionSwitch(stringResource(R.string.settings_perm_subagents), s.allowSubagents) { s.allowSubagents = it }
 
         Text(stringResource(R.string.settings_folders), modifier = Modifier.padding(top = 4.dp))
         if (roots.isEmpty()) {

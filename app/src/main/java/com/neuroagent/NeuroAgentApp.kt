@@ -12,6 +12,7 @@ package com.neuroagent
 import android.app.Application
 import android.content.ComponentCallbacks2
 import com.neuroagent.agent.AgentLoop
+import com.neuroagent.agent.SubagentManager
 import com.neuroagent.agent.ToolRegistry
 import com.neuroagent.chat.ConversationStore
 import com.neuroagent.data.ConversationRepository
@@ -31,6 +32,9 @@ import com.neuroagent.tools.SafeFiles
 import com.neuroagent.tools.ScreenReaderTool
 import com.neuroagent.tools.ShellExecutorTool
 import com.neuroagent.tools.ShizukuControllerTool
+import com.neuroagent.tools.SubagentStartTool
+import com.neuroagent.tools.SubagentStatusTool
+import com.neuroagent.tools.SubagentStopTool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -81,6 +85,15 @@ class NeuroAgentApp : Application() {
 
     val mcp: McpManager by lazy { McpManager(settings, http) }
 
+    val subagents: SubagentManager by lazy {
+        SubagentManager(
+            sink = tasks,
+            newAgent = { newAgent() },
+            systemPrompt = { settings.systemPrompt },
+            scope = ioScope,
+        )
+    }
+
     val registry: ToolRegistry by lazy {
         val files = SafeFiles(this, settings)
         ToolRegistry(
@@ -94,6 +107,9 @@ class NeuroAgentApp : Application() {
                 FileListTool(settings, files),
                 MemorySaveTool(settings, memories),
                 MemorySearchTool(settings, memories),
+                SubagentStartTool(settings, subagents),
+                SubagentStatusTool(settings, subagents),
+                SubagentStopTool(settings, subagents),
             ),
             dynamic = { mcp.tools() },
         )

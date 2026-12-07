@@ -52,6 +52,9 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE id = :id")
     suspend fun byId(id: Long): TaskEntity?
 
+    @Query("SELECT * FROM tasks WHERE parentTaskId = :parentId ORDER BY id DESC")
+    suspend fun childrenOf(parentId: Long): List<TaskEntity>
+
     @Insert
     suspend fun insertStep(step: TaskStepEntity): Long
 

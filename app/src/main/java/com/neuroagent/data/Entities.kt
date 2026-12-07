@@ -34,13 +34,15 @@ data class MessageEntity(
 }
 
 /** A user request tracked through the agent cycle. */
-@Entity(tableName = "tasks", indices = [Index("state"), Index("createdAt")])
+@Entity(tableName = "tasks", indices = [Index("state"), Index("createdAt"), Index("parentTaskId")])
 data class TaskEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val prompt: String,
     val state: String = TaskState.PENDING.name,
     val result: String? = null,
     val error: String? = null,
+    /** Set when the task was started by another task (a subagent). */
+    val parentTaskId: Long? = null,
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
 )

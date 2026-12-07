@@ -21,7 +21,7 @@ import androidx.room.RoomDatabase
  */
 @Database(
     entities = [MessageEntity::class, TaskEntity::class, TaskStepEntity::class, MemoryEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class NeuroDatabase : RoomDatabase() {
@@ -31,10 +31,16 @@ abstract class NeuroDatabase : RoomDatabase() {
 
     companion object {
         /**
-         * No migrations yet (version 1). When the schema changes, add a Migration here
-         * and bump the version: dropping the database would lose the chat and task log.
+         * v1 → v2 adds the parent link used by subagents. ALTER TABLE keeps existing
+         * tasks (and their logs) instead of recreating the table.
          */
-        val MIGRATIONS: Array<androidx.room.migration.Migration> = emptyArray()
+        val MIGRATIONS: Array<androidx.room.migration.Migration> = arrayOf(
+            object : androidx.room.migration.Migration(1, 2) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE tasks ADD COLUMN parentTaskId INTEGER")
+                }
+            },
+        )
 
         @Volatile
         private var instance: NeuroDatabase? = null

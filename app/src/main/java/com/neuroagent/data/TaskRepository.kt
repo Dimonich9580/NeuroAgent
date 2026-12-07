@@ -17,23 +17,34 @@ import kotlinx.coroutines.flow.Flow
  * Persists the task lifecycle around one agent run. The agent loop stays free of storage:
  * it emits events, and the view model feeds them here.
  */
-class TaskRepository(private val db: NeuroDatabase) {
+class TaskRepository(private val db: NeuroDatabase) : com.neuroagent.agent.TaskSink {
 
     private val tasks get() = db.tasks()
 
-    suspend fun create(prompt: String, now: Long = System.currentTimeMillis()): Long =
-        tasks.insert(TaskEntity(prompt = prompt, state = TaskState.PENDING.name, createdAt = now, updatedAt = now))
+    override suspend fun create(
+        prompt: String,
+        parentId: Long?,
+        now: Long,
+    ): Long = tasks.insert(
+        TaskEntity(
+            prompt = prompt,
+            state = TaskState.PENDING.name,
+            parentTaskId = parentId,
+            createdAt = now,
+            updatedAt = now,
+        ),
+    )
 
-    suspend fun markRunning(id: Long, now: Long = System.currentTimeMillis()) {
+    override suspend fun markRunning(id: Long, now: Long) {
         move(id, TaskState.RUNNING, now = now)
     }
 
-    suspend fun appendStep(
+    override suspend fun appendStep(
         taskId: Long,
         stepIndex: Int,
         call: ToolCall,
         result: ToolResult,
-        now: Long = System.currentTimeMillis(),
+        now: Long,
     ) {
         tasks.insertStep(
             TaskStepEntity(
@@ -48,12 +59,12 @@ class TaskRepository(private val db: NeuroDatabase) {
         )
     }
 
-    suspend fun finish(
+    override suspend fun finish(
         id: Long,
         state: TaskState,
-        result: String? = null,
-        error: String? = null,
-        now: Long = System.currentTimeMillis(),
+        result: String?,
+        error: String?,
+        now: Long,
     ) {
         val current = tasks.byId(id) ?: return
         // A late callback must not overwrite a terminal state.
@@ -79,7 +90,9 @@ class TaskRepository(private val db: NeuroDatabase) {
             now = now,
         )
 
-    suspend fun recent(limit: Int = 50): List<TaskEntity> = tasks.recent(limit)
+    override suspend fun byId(id: Long): TaskEntity? = tasks.byId(id)
+
+    override suspend fun recent(limit: Int): List<TaskEntity> = tasks.recent(limit)
 
     fun observeRecent(limit: Int = 50): Flow<List<TaskEntity>> = tasks.observeRecent(limit)
 

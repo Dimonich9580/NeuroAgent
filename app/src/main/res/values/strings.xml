@@ -53,6 +53,7 @@
     <string name="settings_perm_a11y_actions">Действия на экране (клики, ввод)</string>
     <string name="settings_perm_files">Доступ к файлам (только разрешённые папки)</string>
     <string name="settings_perm_memory">Долговременная память агента</string>
+    <string name="settings_perm_subagents">Фоновые подагенты</string>
     <string name="settings_folders">Разрешённые папки</string>
     <string name="settings_add_folder">Добавить папку</string>
     <string name="settings_remove_folder">Убрать</string>

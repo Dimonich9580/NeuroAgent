@@ -176,6 +176,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("perm.mcp", false)
         set(value) { prefs.edit().putBoolean("perm.mcp", value).apply() }
 
+    /** Background subagents. Off by default: each one is another autonomous request. */
+    var allowSubagents: Boolean
+        get() = prefs.getBoolean("perm.subagents", false)
+        set(value) { prefs.edit().putBoolean("perm.subagents", value).apply() }
+
     /**
      * Configured MCP servers. Tokens are stored in the same JSON for simplicity; the file
      * itself is the EncryptedSharedPreferences-backed store, and the agent only sees the
