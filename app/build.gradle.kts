@@ -1,9 +1,33 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
+
+// Release signing material comes from keystore.properties (gitignored) or NEUROAGENT_KEYSTORE_*
+// environment variables. Without both, the release variant stays unsigned so F-Droid and CI can
+// build the tree with no key present.
+val keystorePropsFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties().apply {
+    if (keystorePropsFile.exists()) {
+        keystorePropsFile.inputStream().use { load(it) }
+    }
+}
+
+fun signingValue(propertyKey: String, envKey: String): String? =
+    (keystoreProps.getProperty(propertyKey) ?: System.getenv(envKey))?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = signingValue("storeFile", "NEUROAGENT_KEYSTORE_FILE")?.let { file(it) }
+val releaseStorePassword = signingValue("storePassword", "NEUROAGENT_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "NEUROAGENT_KEYSTORE_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "NEUROAGENT_KEY_PASSWORD")
+val hasReleaseSigning = releaseStoreFile?.exists() == true &&
+    releaseStorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null
 
 android {
     namespace = "com.neuroagent"
@@ -13,8 +37,8 @@ android {
         applicationId = "com.neuroagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
 
         ndk {
             // Local model runs on 64-bit devices only (8 GB+ RAM target)
@@ -32,6 +56,19 @@ android {
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+            }
+        }
     }
 
     buildTypes {
