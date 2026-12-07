@@ -19,6 +19,7 @@ import com.neuroagent.data.MemoryRepository
 import com.neuroagent.data.NeuroDatabase
 import com.neuroagent.data.TaskRepository
 import com.neuroagent.llm.ProviderRouter
+import com.neuroagent.mcp.McpManager
 import com.neuroagent.settings.SettingsStore
 import com.neuroagent.tools.ActionExecutorTool
 import com.neuroagent.tools.FileListTool
@@ -62,6 +63,9 @@ class NeuroAgentApp : Application() {
         ioScope.launch {
             tasks.recoverInterrupted()
             conversations.importLegacyIfEmpty()
+            // A configured MCP server is useless until the handshake succeeds, so the
+            // tool list is refreshed once per process start.
+            if (settings.allowMcp && settings.mcpServers.isNotEmpty()) mcp.refresh()
         }
     }
 
@@ -74,6 +78,8 @@ class NeuroAgentApp : Application() {
     }
 
     val router: ProviderRouter by lazy { ProviderRouter(settings, http) }
+
+    val mcp: McpManager by lazy { McpManager(settings, http) }
 
     val registry: ToolRegistry by lazy {
         val files = SafeFiles(this, settings)
@@ -89,6 +95,7 @@ class NeuroAgentApp : Application() {
                 MemorySaveTool(settings, memories),
                 MemorySearchTool(settings, memories),
             ),
+            dynamic = { mcp.tools() },
         )
     }
 

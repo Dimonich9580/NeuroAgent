@@ -102,4 +102,13 @@
     <string name="terminal_disabled">Command execution is off. Enable "Shell commands" in Settings → Permissions.</string>
     <string name="terminal_run">Run</string>
     <string name="terminal_history">Previous command</string>
+    <string name="settings_mcp">MCP servers (remote tools)</string>
+    <string name="settings_perm_mcp">MCP tool calls</string>
+    <string name="settings_mcp_name">Server name</string>
+    <string name="settings_mcp_url">URL (Streamable HTTP)</string>
+    <string name="settings_mcp_token">Bearer token (optional)</string>
+    <string name="settings_mcp_add">Add and connect</string>
+    <string name="settings_mcp_refresh">Reconnect all</string>
+    <string name="settings_mcp_remove">Remove</string>
+    <string name="settings_mcp_empty">No servers added. Tools appear only after a successful connection.</string>
 </resources>

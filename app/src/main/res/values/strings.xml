@@ -108,4 +108,13 @@
     <string name="terminal_disabled">Выполнение команд отключено. Включите «Shell-команды» в Настройках → Разрешения.</string>
     <string name="terminal_run">Выполнить</string>
     <string name="terminal_history">Предыдущая команда</string>
+    <string name="settings_mcp">MCP-серверы (удалённые инструменты)</string>
+    <string name="settings_perm_mcp">Вызовы MCP-инструментов</string>
+    <string name="settings_mcp_name">Имя сервера</string>
+    <string name="settings_mcp_url">URL (Streamable HTTP)</string>
+    <string name="settings_mcp_token">Bearer-токен (необязательно)</string>
+    <string name="settings_mcp_add">Добавить и подключить</string>
+    <string name="settings_mcp_refresh">Переподключить все</string>
+    <string name="settings_mcp_remove">Убрать</string>
+    <string name="settings_mcp_empty">Серверы не добавлены. Инструменты появляются только после успешного подключения.</string>
 </resources>

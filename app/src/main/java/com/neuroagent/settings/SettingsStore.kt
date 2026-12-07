@@ -171,6 +171,33 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("perm.memory", false)
         set(value) { prefs.edit().putBoolean("perm.memory", value).apply() }
 
+    /** Remote MCP servers. Off by default: a configured URL alone must not enable calls. */
+    var allowMcp: Boolean
+        get() = prefs.getBoolean("perm.mcp", false)
+        set(value) { prefs.edit().putBoolean("perm.mcp", value).apply() }
+
+    /**
+     * Configured MCP servers. Tokens are stored in the same JSON for simplicity; the file
+     * itself is the EncryptedSharedPreferences-backed store, and the agent only sees the
+     * tools a server advertises.
+     */
+    val mcpServers: List<com.neuroagent.mcp.McpServerConfig>
+        get() = com.neuroagent.mcp.JsonRpcCodec.decodeServers(prefs.getString("mcp.servers", "[]") ?: "[]")
+
+    fun saveMcpServers(servers: List<com.neuroagent.mcp.McpServerConfig>) {
+        prefs.edit().putString("mcp.servers", com.neuroagent.mcp.JsonRpcCodec.encodeServers(servers)).apply()
+    }
+
+    fun addMcpServer(server: com.neuroagent.mcp.McpServerConfig) {
+        if (!server.isConfigured) return
+        val next = mcpServers.filterNot { it.name == server.name } + server
+        saveMcpServers(next)
+    }
+
+    fun removeMcpServer(name: String) {
+        saveMcpServers(mcpServers.filterNot { it.name == name })
+    }
+
     /** SAF tree URIs the user granted via the folder picker. Empty until the user adds one. */
     val fileRoots: Set<String>
         get() = prefs.getStringSet("files.roots", emptySet())?.toSet() ?: emptySet()

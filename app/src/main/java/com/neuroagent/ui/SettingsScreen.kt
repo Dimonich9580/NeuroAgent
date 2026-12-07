@@ -75,6 +75,11 @@ fun SettingsScreen() {
     var fontPath by remember { mutableStateOf(s.fontPath) }
     var language by remember { mutableStateOf(s.languageTag) }
     var roots by remember { mutableStateOf(s.fileRoots) }
+    var mcpServers by remember { mutableStateOf(s.mcpServers) }
+    var mcpStatus by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var mcpName by remember { mutableStateOf("") }
+    var mcpUrl by remember { mutableStateOf("") }
+    var mcpToken by remember { mutableStateOf("") }
 
     val pickModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
@@ -253,6 +258,62 @@ fun SettingsScreen() {
         }
         Button(onClick = { pickFolder.launch(null) }) {
             Text(stringResource(R.string.settings_add_folder))
+        }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text(stringResource(R.string.settings_mcp), style = MaterialTheme.typography.titleMedium)
+        PermissionSwitch(stringResource(R.string.settings_perm_mcp), s.allowMcp) { s.allowMcp = it }
+        s.mcpServers.forEach { server ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(server.name, style = MaterialTheme.typography.labelLarge)
+                    Text(server.url, style = MaterialTheme.typography.bodySmall)
+                    mcpStatus[server.name]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+                TextButton(onClick = {
+                    s.removeMcpServer(server.name)
+                    mcpServers = s.mcpServers
+                    scope.launch { mcpStatus = app.mcp.refresh() }
+                }) { Text(stringResource(R.string.settings_mcp_remove)) }
+            }
+        }
+        OutlinedTextField(
+            value = mcpName,
+            onValueChange = { mcpName = it },
+            label = { Text(stringResource(R.string.settings_mcp_name)) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = mcpUrl,
+            onValueChange = { mcpUrl = it },
+            label = { Text(stringResource(R.string.settings_mcp_url)) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = mcpToken,
+            onValueChange = { mcpToken = it },
+            label = { Text(stringResource(R.string.settings_mcp_token)) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                s.addMcpServer(com.neuroagent.mcp.McpServerConfig(mcpName.trim(), mcpUrl.trim(), mcpToken.trim()))
+                mcpServers = s.mcpServers
+                mcpName = ""
+                mcpUrl = ""
+                mcpToken = ""
+                scope.launch { mcpStatus = app.mcp.refresh() }
+            }) { Text(stringResource(R.string.settings_mcp_add)) }
+            Button(onClick = {
+                scope.launch { mcpStatus = app.mcp.refresh() }
+            }) { Text(stringResource(R.string.settings_mcp_refresh)) }
+        }
+        if (mcpServers.isEmpty()) {
+            Text(stringResource(R.string.settings_mcp_empty), style = MaterialTheme.typography.bodySmall)
         }
         Text(
             stringResource(
