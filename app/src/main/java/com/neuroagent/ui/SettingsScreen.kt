@@ -74,6 +74,7 @@ fun SettingsScreen() {
     var fontScale by remember { mutableFloatStateOf(s.fontScalePercent.toFloat()) }
     var fontPath by remember { mutableStateOf(s.fontPath) }
     var language by remember { mutableStateOf(s.languageTag) }
+    var roots by remember { mutableStateOf(s.fileRoots) }
 
     val pickModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
@@ -106,6 +107,21 @@ fun SettingsScreen() {
                 fontPath = file.absolutePath
                 status = context.getString(R.string.settings_font_imported, file.name)
             }
+        }
+    }
+
+    // SAF tree grants are persisted so the agent can re-open them after a restart.
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            s.addFileRoot(uri.toString())
+            roots = s.fileRoots
+            status = context.getString(R.string.settings_folder_added)
         }
     }
 
@@ -219,6 +235,25 @@ fun SettingsScreen() {
         PermissionSwitch(stringResource(R.string.settings_perm_shizuku), s.allowShizuku) { s.allowShizuku = it }
         PermissionSwitch(stringResource(R.string.settings_perm_a11y_read), s.allowAccessibilityRead) { s.allowAccessibilityRead = it }
         PermissionSwitch(stringResource(R.string.settings_perm_a11y_actions), s.allowAccessibilityActions) { s.allowAccessibilityActions = it }
+        PermissionSwitch(stringResource(R.string.settings_perm_files), s.allowFileAccess) { s.allowFileAccess = it }
+        PermissionSwitch(stringResource(R.string.settings_perm_memory), s.allowMemory) { s.allowMemory = it }
+
+        Text(stringResource(R.string.settings_folders), modifier = Modifier.padding(top = 4.dp))
+        if (roots.isEmpty()) {
+            Text(stringResource(R.string.settings_folders_empty), style = MaterialTheme.typography.bodySmall)
+        }
+        roots.forEach { root ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(root, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = {
+                    s.removeFileRoot(root)
+                    roots = s.fileRoots
+                }) { Text(stringResource(R.string.settings_remove_folder)) }
+            }
+        }
+        Button(onClick = { pickFolder.launch(null) }) {
+            Text(stringResource(R.string.settings_add_folder))
+        }
         Text(
             stringResource(
                 R.string.settings_a11y_state,

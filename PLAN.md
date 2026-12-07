@@ -157,6 +157,39 @@
 
 Итог фазы 2: **21/21 юнит-тест** (14 фазы 1 + 7 новых), `compileReleaseKotlin`, `compileReleaseUnitTestKotlin` и `packageRelease` проходят. Нативная сборка `libneuro_llama.so` упирается в кириллицу пути (§9a) — ограничение среды, не кода.
 
+## 7c. Фаза 3 плана: данные, задачи, память, файлы
+
+Слой данных добавлен на Room (KSP), а не на «сыром» SQLite: миграции и запросы
+декларативные, схема версионируется. Каталог `data/`:
+
+| Файл | Изменение | Зачем |
+|---|---|---|
+| `data/Entities.kt` | Таблицы `messages`, `tasks`, `task_steps`, `memories` | История, журнал задач и память переживают перезапуск |
+| `data/Daos.kt` | DAO с `suspend`-запросами и `Flow` для списков | Слой не блокирует UI-поток |
+| `data/NeuroDatabase.kt` | `RoomDatabase`, версия 1, массив миграций | Схема меняется только через явную миграцию |
+| `data/TaskState.kt` | `PENDING → RUNNING → DONE/FAILED/CANCELLED`, `canMoveTo()` | Поздняя отмена не перезаписывает завершённую задачу |
+| `data/TaskRepository.kt` | Создание задачи, шаги, финализация, `recoverInterrupted()` | На старте процесса «зависшие» RUNNING переводятся в FAILED |
+| `data/MemoryRepository.kt` | CRUD + поиск, явные `kind` и `scope` (local/sync) | Память не покидает устройство без явного выбора sync |
+| `data/ConversationRepository.kt` | Room-история сообщений + одноразовый импорт из `transcript.json` | Фаза 2 остаётся совместимым читателем |
+| `system/SecretStore.kt` | AES-256-GCM в Android Keystore, отдельный файл секретов | API-ключи больше не лежат в preferences |
+| `tools/FileTools.kt` | `file_read`, `file_write`, `file_list` только внутри разрешённых корней (filesDir, кэш, SAF-дерево) | Промпт-инъекция не может читать `/sdcard` или `/data` |
+| `tools/MemoryTools.kt` | `memory_save`, `memory_search` под гейтом `allowMemory` | Агент явно запоминает только по просьбе |
+| `ui/DataScreen.kt` | Экран «Данные»: память (добавить/искать/удалить) и журнал задач | Просмотр и правка без консоли |
+| `settings/SettingsStore.kt` | `schemaVersion` + миграции 0→1→2, `allowFileAccess`, `allowMemory`, SAF-корни | C9: переименование ключей не теряет данные |
+| `ui/ChatViewModel.kt` | Задача создаётся на запрос, шаги и финал пишутся в Room | Состояние задачи восстанавливается после падения процесса |
+| `llm/LocalToolCallParser.kt` | Поиск закрывающего тега по глубине, флеш незакрытого блока | C10: вложенные `<tool_call>` и обрыв генерации |
+
+**Отступление от плана:** DataStore не добавлен — настройки остались в
+`SharedPreferences`/`EncryptedSharedPreferences`, но с `schemaVersion` и миграциями.
+Причина: второй источник истины ради миграции IPC-стора не оправдан, а C9 закрыт
+версией схемы. Если понадобится настоящий DataStore, миграция выполняется из уже
+версионированных ключей.
+
+Итог фазы 3: **28/28 юнит-тестов** (21 фазы 1–2 + 4 `TaskStateTest` + 3 новых парсера),
+`compileReleaseKotlin`, `compileReleaseUnitTestKotlin` и `packageRelease` проходят.
+Проверка на устройстве (перезапуск в середине задачи, SAF-папки, импорт шрифта)
+не выполнялась: устройства нет.
+
 ## 8. Проверки на сборку (последний проход)
 
 | Что | Результат |

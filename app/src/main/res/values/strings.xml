@@ -6,6 +6,7 @@
 
     <!-- Навигация -->
     <string name="tab_chat">Чат</string>
+    <string name="tab_data">Данные</string>
     <string name="tab_terminal">Терминал</string>
     <string name="tab_push">Пульт</string>
     <string name="tab_settings">Настройки</string>
@@ -50,6 +51,29 @@
     <string name="settings_perm_shizuku">Привилегированные команды (Shizuku)</string>
     <string name="settings_perm_a11y_read">Чтение экрана (дерево UI)</string>
     <string name="settings_perm_a11y_actions">Действия на экране (клики, ввод)</string>
+    <string name="settings_perm_files">Доступ к файлам (только разрешённые папки)</string>
+    <string name="settings_perm_memory">Долговременная память агента</string>
+    <string name="settings_folders">Разрешённые папки</string>
+    <string name="settings_add_folder">Добавить папку</string>
+    <string name="settings_remove_folder">Убрать</string>
+    <string name="settings_folder_added">Папка добавлена</string>
+    <string name="settings_folders_empty">Папки не добавлены</string>
+
+    <!-- Данные -->
+    <string name="data_memory">Память</string>
+    <string name="data_memory_new">Новый факт или предпочтение</string>
+    <string name="data_kind_fact">Факт</string>
+    <string name="data_kind_pref">Предпочтение</string>
+    <string name="data_scope_local">Локально</string>
+    <string name="data_scope_sync">Синхронизация</string>
+    <string name="data_add">Добавить</string>
+    <string name="data_search">Поиск по памяти</string>
+    <string name="data_memory_empty">Память пуста</string>
+    <string name="data_delete">Удалить</string>
+    <string name="data_memory_meta">%1$s · %2$s</string>
+    <string name="data_tasks">Журнал задач</string>
+    <string name="data_tasks_empty">Задач пока нет</string>
+    <string name="data_task_meta">%1$s · %2$s</string>
     <string name="settings_a11y_state">Accessibility: %1$s</string>
     <string name="settings_on">включён</string>
     <string name="settings_off">выключен</string>

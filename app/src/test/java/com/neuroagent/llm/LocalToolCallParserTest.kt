@@ -39,4 +39,41 @@ class LocalToolCallParserTest {
         val text = events.filterIsInstance<StreamEvent.ContentDelta>().joinToString("") { it.text }
         assertEquals("<tool_call>not json</tool_call>", text)
     }
+
+    @Test
+    fun nestedToolTagInsideArgumentsKeepsTheOuterCallIntact() {
+        val events = mutableListOf<StreamEvent>()
+        val parser = LocalToolCallParser { events += it }
+        parser.feed("""<tool_call>{"name":"echo","arguments":{"text":"<tool_call>inner</tool_call>"}}</tool_call>""")
+        parser.finish()
+
+        val call = events.filterIsInstance<StreamEvent.ToolCallDelta>().single()
+        assertEquals("echo", call.name)
+        assertEquals("""{"text":"<tool_call>inner</tool_call>"}""", call.argumentsFragment)
+        assertEquals(StreamEvent.Finished("tool_calls"), events.last())
+    }
+
+    @Test
+    fun twoSequentialCallsProduceTwoEvents() {
+        val events = mutableListOf<StreamEvent>()
+        val parser = LocalToolCallParser { events += it }
+        parser.feed("""<tool_call>{"name":"a","arguments":{}}</tool_call><tool_call>{"name":"b","arguments":{"x":1}}</tool_call>""")
+        parser.finish()
+
+        val calls = events.filterIsInstance<StreamEvent.ToolCallDelta>()
+        assertEquals(listOf("a", "b"), calls.map { it.name })
+        assertEquals(listOf(0, 1), calls.map { it.index })
+    }
+
+    @Test
+    fun unterminatedCallIsFlushedAsTextInsteadOfBeingDropped() {
+        val events = mutableListOf<StreamEvent>()
+        val parser = LocalToolCallParser { events += it }
+        parser.feed("""<tool_call>{"name":"echo","arguments":{}}""")
+        parser.finish()
+
+        assertEquals(0, events.count { it is StreamEvent.ToolCallDelta })
+        val text = events.filterIsInstance<StreamEvent.ContentDelta>().joinToString("") { it.text }
+        assertEquals("""<tool_call>{"name":"echo","arguments":{}}""", text)
+    }
 }

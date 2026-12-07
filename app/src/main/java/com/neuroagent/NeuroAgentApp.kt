@@ -13,19 +13,57 @@ import android.app.Application
 import android.content.ComponentCallbacks2
 import com.neuroagent.agent.AgentLoop
 import com.neuroagent.agent.ToolRegistry
+import com.neuroagent.chat.ConversationStore
+import com.neuroagent.data.ConversationRepository
+import com.neuroagent.data.MemoryRepository
+import com.neuroagent.data.NeuroDatabase
+import com.neuroagent.data.TaskRepository
 import com.neuroagent.llm.ProviderRouter
 import com.neuroagent.settings.SettingsStore
 import com.neuroagent.tools.ActionExecutorTool
+import com.neuroagent.tools.FileListTool
+import com.neuroagent.tools.FileReadTool
+import com.neuroagent.tools.FileWriteTool
+import com.neuroagent.tools.MemorySaveTool
+import com.neuroagent.tools.MemorySearchTool
+import com.neuroagent.tools.SafeFiles
 import com.neuroagent.tools.ScreenReaderTool
 import com.neuroagent.tools.ShellExecutorTool
 import com.neuroagent.tools.ShizukuControllerTool
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /** Manual dependency container: small app, no DI framework (fewer deps for F-Droid audit). */
 class NeuroAgentApp : Application() {
 
     val settings: SettingsStore by lazy { SettingsStore(this) }
+
+    val database: NeuroDatabase by lazy { NeuroDatabase.get(this) }
+
+    val tasks: TaskRepository by lazy { TaskRepository(database) }
+
+    val memories: MemoryRepository by lazy { MemoryRepository(database) }
+
+    val conversations: ConversationRepository by lazy {
+        ConversationRepository(database, ConversationStore(File(filesDir, "chat")))
+    }
+
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onCreate() {
+        super.onCreate()
+        // A task still marked RUNNING belongs to a process that no longer exists, and the
+        // phase 2 transcript has to reach Room exactly once.
+        ioScope.launch {
+            tasks.recoverInterrupted()
+            conversations.importLegacyIfEmpty()
+        }
+    }
 
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -38,12 +76,18 @@ class NeuroAgentApp : Application() {
     val router: ProviderRouter by lazy { ProviderRouter(settings, http) }
 
     val registry: ToolRegistry by lazy {
+        val files = SafeFiles(this, settings)
         ToolRegistry(
             listOf(
                 ScreenReaderTool(settings),
                 ActionExecutorTool(settings),
                 ShellExecutorTool(settings),
                 ShizukuControllerTool(settings),
+                FileReadTool(settings, files),
+                FileWriteTool(settings, files),
+                FileListTool(settings, files),
+                MemorySaveTool(settings, memories),
+                MemorySearchTool(settings, memories),
             ),
         )
     }

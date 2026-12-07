@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.neuroagent.system.SecretStore
 import java.io.File
 
 /** One cloud model slot: OpenAI-compatible endpoint, key, model name. */
@@ -61,23 +62,62 @@ class SettingsStore(context: Context) {
         )
     }
 
+    /** API keys live outside the preferences file, encrypted by a Keystore-only key. */
+    private val secrets = SecretStore(context.applicationContext)
+
+    init {
+        migrate()
+    }
+
+    /**
+     * Key renames must never lose user data: each step is idempotent and the version lives
+     * in the plain preferences file so it is readable before the Keystore is available.
+     */
+    private fun migrate() {
+        val from = uiPrefs.getInt(KEY_SCHEMA, 0)
+        if (from >= SCHEMA_VERSION) return
+
+        if (from < 1) {
+            // Early builds exposed a single "screen" gate that mixed reading and acting.
+            val legacyRead = prefs.getBoolean("perm.screen_read", false)
+            val legacyAct = prefs.getBoolean("perm.screen_actions", false)
+            if (legacyRead) prefs.edit().putBoolean("perm.a11y_read", true).apply()
+            if (legacyAct) prefs.edit().putBoolean("perm.a11y_actions", true).apply()
+        }
+        if (from < 2) {
+            // Move slot API keys from EncryptedSharedPreferences into SecretStore.
+            for (index in 0..2) {
+                val stored = prefs.getString("slot$index.key", "") ?: ""
+                if (stored.isNotBlank() && secrets.get(secretName(index)) == null) {
+                    secrets.put(secretName(index), stored)
+                }
+                prefs.edit().remove("slot$index.key").apply()
+            }
+        }
+
+        uiPrefs.edit().putInt(KEY_SCHEMA, SCHEMA_VERSION).apply()
+    }
+
     fun cloudSlot(index: Int): CloudSlot {
         require(index in 0..2) { "Cloud slot must be 0..2" }
         return CloudSlot(
             endpoint = prefs.getString("slot$index.endpoint", "") ?: "",
-            apiKey = prefs.getString("slot$index.key", "") ?: "",
+            apiKey = secrets.get(secretName(index)) ?: prefs.getString("slot$index.key", "") ?: "",
             model = prefs.getString("slot$index.model", "") ?: "",
         )
     }
 
     fun saveCloudSlot(index: Int, slot: CloudSlot) {
         require(index in 0..2)
+        secrets.put(secretName(index), slot.apiKey.trim())
         prefs.edit()
             .putString("slot$index.endpoint", slot.endpoint.trim())
-            .putString("slot$index.key", slot.apiKey.trim())
+            .remove("slot$index.key")
             .putString("slot$index.model", slot.model.trim())
             .apply()
     }
+
+    private fun secretName(index: Int) = "slot$index.key"
 
     var providerChoice: ProviderChoice
         get() = when (val v = prefs.getString("provider", "cloud0")) {
@@ -120,6 +160,31 @@ class SettingsStore(context: Context) {
     var allowAccessibilityRead: Boolean
         get() = prefs.getBoolean("perm.a11y_read", false)
         set(value) { prefs.edit().putBoolean("perm.a11y_read", value).apply() }
+
+    /** Reading and writing files outside app storage; SAF roots are listed separately. */
+    var allowFileAccess: Boolean
+        get() = prefs.getBoolean("perm.files", false)
+        set(value) { prefs.edit().putBoolean("perm.files", value).apply() }
+
+    /** Durable memory the agent may read and extend. Off by default like every capability. */
+    var allowMemory: Boolean
+        get() = prefs.getBoolean("perm.memory", false)
+        set(value) { prefs.edit().putBoolean("perm.memory", value).apply() }
+
+    /** SAF tree URIs the user granted via the folder picker. Empty until the user adds one. */
+    val fileRoots: Set<String>
+        get() = prefs.getStringSet("files.roots", emptySet())?.toSet() ?: emptySet()
+
+    fun addFileRoot(treeUri: String) {
+        if (treeUri.isBlank()) return
+        val next = fileRoots + treeUri
+        prefs.edit().putStringSet("files.roots", next).apply()
+    }
+
+    fun removeFileRoot(treeUri: String) {
+        val next = fileRoots - treeUri
+        prefs.edit().putStringSet("files.roots", next).apply()
+    }
 
     /**
      * Bumped whenever an appearance value changes. The activity re-reads the three
@@ -209,6 +274,8 @@ class SettingsStore(context: Context) {
 
     companion object {
         private const val MAX_LOG_BYTES = 64 * 1024
+        private const val KEY_SCHEMA = "schema.version"
+        private const val SCHEMA_VERSION = 2
         const val DEFAULT_SYSTEM_PROMPT =
             "Ты — NeuroAgent, автономный агент на Android. Для действий на устройстве используй инструменты. " +
                 "Сначала проверь состояние экрана, затем действуй, и после каждого действия проверяй результат. " +

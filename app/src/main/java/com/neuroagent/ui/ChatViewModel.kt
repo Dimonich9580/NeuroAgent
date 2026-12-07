@@ -22,10 +22,13 @@ import com.neuroagent.chat.ItemDto
 import com.neuroagent.chat.Transcript
 import com.neuroagent.chat.toDomain
 import com.neuroagent.chat.toDto
+import com.neuroagent.data.TaskEndReason
+import com.neuroagent.data.TaskState
 import com.neuroagent.system.AttachmentStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +58,7 @@ data class ChatUiState(
 class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val container = app as NeuroAgentApp
     private val store = ConversationStore(java.io.File(app.filesDir, "chat"))
+    private val repo = container.conversations
     private val _state = MutableStateFlow(ChatUiState())
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
@@ -63,6 +67,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
     private var saveJob: Job? = null
 
+    /** Row of the task currently being executed, so late callbacks can update it. */
+    private var taskId: Long? = null
+
     init {
         restore()
     }
@@ -70,10 +77,39 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** Rehydrates items and model history from the last successful write. */
     private fun restore() {
         val t = store.load()
-        if (t.items.isEmpty() && t.messages.isEmpty()) return
+        if (t.items.isEmpty() && t.messages.isEmpty()) {
+            restoreFromRoom()
+            return
+        }
         val items = t.items.mapNotNull { it.toUiItem() }
         history += t.messages.map { it.toDomain() }
         _state.update { it.copy(items = items, restored = items.isNotEmpty()) }
+    }
+
+    /**
+     * Second-chance restore: the phase 2 transcript file may be gone while Room kept the
+     * messages (for example after an app-data cleanup of the cache directory).
+     */
+    private fun restoreFromRoom() {
+        viewModelScope.launch {
+            val messages = withContext(Dispatchers.IO) { repo.load() }
+            if (messages.isEmpty()) return@launch
+            history += messages
+            val items = messages.mapNotNull { m ->
+                when (m.role) {
+                    Role.USER -> UiItem.User(m.content.orEmpty(), m.imagePaths)
+                    Role.ASSISTANT -> m.content?.takeIf { it.isNotBlank() }?.let { UiItem.Assistant(it) }
+                    Role.TOOL -> UiItem.ToolCall(
+                        name = m.toolCalls.firstOrNull()?.name ?: "tool",
+                        args = "",
+                        result = m.content,
+                        ok = null,
+                    )
+                    Role.SYSTEM -> null
+                }
+            }
+            _state.update { it.copy(items = items, restored = items.isNotEmpty()) }
+        }
     }
 
     fun consumeRestored() = _state.update { it.copy(restored = false) }
@@ -95,7 +131,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun dispatch(text: String, imagePaths: List<String>) {
-        history += ChatMessage(Role.USER, text.ifBlank { null }, imagePaths = imagePaths)
+        val userMessage = ChatMessage(Role.USER, text.ifBlank { null }, imagePaths = imagePaths)
+        history += userMessage
         _state.update {
             it.copy(items = it.items + UiItem.User(text, imagePaths), busy = true, step = 0, totalSteps = 0)
         }
@@ -104,13 +141,25 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         scheduleSave()
 
         job = viewModelScope.launch {
+            val id = withContext(Dispatchers.IO) {
+                container.tasks.create(text).also { task ->
+                    container.tasks.markRunning(task)
+                    repo.append(userMessage)
+                }
+            }
+            taskId = id
             val request = listOf(ChatMessage(Role.SYSTEM, container.settings.systemPrompt)) + history
             try {
                 container.newAgent().run(request).collect { ev -> handle(ev) }
+                finishTask(TaskState.DONE, result = _state.value.items.lastOrNull()?.let { last ->
+                    (last as? UiItem.Assistant)?.text
+                })
             } catch (e: CancellationException) {
+                finishTask(TaskState.CANCELLED, error = TaskEndReason.CANCELLED_BY_USER)
                 throw e
             } catch (e: Exception) {
                 append(UiItem.Error(e.message ?: e::class.java.simpleName))
+                finishTask(TaskState.FAILED, error = e.message ?: e::class.java.simpleName)
             } finally {
                 dropEmptyTrailingAssistant()
                 _state.update { it.copy(busy = false, step = 0, totalSteps = 0) }
@@ -119,9 +168,21 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Persists the terminal state even when the coroutine was cancelled. */
+    private fun finishTask(state: TaskState, result: String? = null, error: String? = null) {
+        val id = taskId ?: return
+        taskId = null
+        viewModelScope.launch {
+            withContext(NonCancellable + Dispatchers.IO) {
+                container.tasks.finish(id, state, result, error)
+            }
+        }
+    }
+
     /** Cancels the running request and keeps whatever streamed so far. */
     fun stop() {
         job?.cancel()
+        finishTask(TaskState.CANCELLED, error = TaskEndReason.CANCELLED_BY_USER)
         dropEmptyTrailingAssistant()
         _state.update { it.copy(busy = false, step = 0, totalSteps = 0) }
         scheduleSave()
@@ -146,7 +207,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.busy) stop()
         history.clear()
         _state.update { ChatUiState() }
-        viewModelScope.launch(Dispatchers.IO) { store.clear() }
+        viewModelScope.launch(Dispatchers.IO) {
+            store.clear()
+            repo.clear()
+        }
     }
 
     private fun handle(ev: AgentEvent) {
@@ -168,15 +232,28 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 items += UiItem.Assistant("")
                 st.copy(items = items)
+                // The task log must outlive the process, so it is written on IO.
+            }.also {
+                val id = taskId
+                if (id != null) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        container.tasks.appendStep(id, _state.value.step - 1, ev.call, ev.result)
+                        repo.append(ChatMessage(Role.TOOL, ev.result.content, toolCallId = ev.call.id))
+                    }
+                }
             }
             is AgentEvent.Done -> {
                 history += ChatMessage(Role.ASSISTANT, ev.finalText)
+                viewModelScope.launch(Dispatchers.IO) {
+                    repo.append(ChatMessage(Role.ASSISTANT, ev.finalText))
+                }
                 dropEmptyTrailingAssistant()
                 scheduleSave()
             }
             is AgentEvent.Error -> {
                 dropEmptyTrailingAssistant()
                 append(UiItem.Error(ev.message))
+                finishTask(TaskState.FAILED, error = ev.message)
                 scheduleSave()
             }
         }

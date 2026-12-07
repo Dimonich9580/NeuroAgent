@@ -34,6 +34,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.neuroagent.settings.LocaleHelper
 import com.neuroagent.ui.ChatScreen
+import com.neuroagent.ui.DataScreen
 import com.neuroagent.ui.NeuroAgentTheme
 import com.neuroagent.ui.SettingsScreen
 import com.neuroagent.ui.TerminalScreen
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Tab(val route: String, val labelRes: Int) {
     CHAT("chat", R.string.tab_chat),
+    DATA("data", R.string.tab_data),
     TERMINAL("terminal", R.string.tab_terminal),
     PUSH("push", R.string.tab_push),
     SETTINGS("settings", R.string.tab_settings),
@@ -106,6 +108,7 @@ private fun AppRoot() {
     ) { padding ->
         NavHost(nav, startDestination = Tab.CHAT.route, modifier = Modifier.padding(padding)) {
             composable(Tab.CHAT.route) { ChatScreen() }
+            composable(Tab.DATA.route) { DataScreen() }
             composable(Tab.TERMINAL.route) { TerminalScreen() }
             composable(Tab.PUSH.route) { TermuxPushScreen() }
             composable(Tab.SETTINGS.route) { SettingsScreen() }
