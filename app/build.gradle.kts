@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 // Release signing material comes from keystore.properties (gitignored) or NEUROAGENT_KEYSTORE_*
@@ -79,6 +80,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Signing is opt-in: F-Droid signs itself, local release builds use the keystore
+            // passed through the environment. Absent credentials => unsigned APK, not a crash.
             signingConfig = signingConfigs.findByName("release")
             vcsInfo.include = false
         }
@@ -127,6 +130,9 @@ dependencies {
     implementation(libs.navigation.compose)
 
     implementation(libs.security.crypto)
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
 

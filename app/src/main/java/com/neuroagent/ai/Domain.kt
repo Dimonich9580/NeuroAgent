@@ -24,6 +24,11 @@ data class ChatMessage(
     val content: String? = null,
     val toolCalls: List<ToolCall> = emptyList(),
     val toolCallId: String? = null,
+    /**
+     * Local image file paths attached to the message. Cloud providers receive them as
+     * base64 image_url parts; the local GGUF path cannot see them and ignores the list.
+     */
+    val imagePaths: List<String> = emptyList(),
 )
 
 /** JSON-Schema based tool description sent to the model. */

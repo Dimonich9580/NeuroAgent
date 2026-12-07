@@ -13,6 +13,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.neuroagent.system.SecretStore
+import java.io.File
 
 /** One cloud model slot: OpenAI-compatible endpoint, key, model name. */
 data class CloudSlot(
@@ -29,11 +31,23 @@ sealed interface ProviderChoice {
     data object Local : ProviderChoice
 }
 
+/** Dark is the default: an agent console is used in low light more often than not. */
+enum class ThemeMode { DARK, LIGHT, SYSTEM }
+
 /**
  * Stores settings. API keys live in EncryptedSharedPreferences (AES256-GCM, Android Keystore).
  * Non-secret settings use the same encrypted file for simplicity.
  */
 class SettingsStore(context: Context) {
+
+    private val logDir = File(context.filesDir, "audit")
+    private val fontDir = File(context.filesDir, "fonts")
+
+    /**
+     * Language lives in plain SharedPreferences on purpose: it must be readable from
+     * attachBaseContext() before the Android Keystore-backed prefs are initialised.
+     */
+    private val uiPrefs = context.getSharedPreferences("neuroagent_ui", Context.MODE_PRIVATE)
 
     private val prefs: SharedPreferences = run {
         val masterKey = MasterKey.Builder(context.applicationContext)
@@ -48,23 +62,62 @@ class SettingsStore(context: Context) {
         )
     }
 
+    /** API keys live outside the preferences file, encrypted by a Keystore-only key. */
+    private val secrets = SecretStore(context.applicationContext)
+
+    init {
+        migrate()
+    }
+
+    /**
+     * Key renames must never lose user data: each step is idempotent and the version lives
+     * in the plain preferences file so it is readable before the Keystore is available.
+     */
+    private fun migrate() {
+        val from = uiPrefs.getInt(KEY_SCHEMA, 0)
+        if (from >= SCHEMA_VERSION) return
+
+        if (from < 1) {
+            // Early builds exposed a single "screen" gate that mixed reading and acting.
+            val legacyRead = prefs.getBoolean("perm.screen_read", false)
+            val legacyAct = prefs.getBoolean("perm.screen_actions", false)
+            if (legacyRead) prefs.edit().putBoolean("perm.a11y_read", true).apply()
+            if (legacyAct) prefs.edit().putBoolean("perm.a11y_actions", true).apply()
+        }
+        if (from < 2) {
+            // Move slot API keys from EncryptedSharedPreferences into SecretStore.
+            for (index in 0..2) {
+                val stored = prefs.getString("slot$index.key", "") ?: ""
+                if (stored.isNotBlank() && secrets.get(secretName(index)) == null) {
+                    secrets.put(secretName(index), stored)
+                }
+                prefs.edit().remove("slot$index.key").apply()
+            }
+        }
+
+        uiPrefs.edit().putInt(KEY_SCHEMA, SCHEMA_VERSION).apply()
+    }
+
     fun cloudSlot(index: Int): CloudSlot {
         require(index in 0..2) { "Cloud slot must be 0..2" }
         return CloudSlot(
             endpoint = prefs.getString("slot$index.endpoint", "") ?: "",
-            apiKey = prefs.getString("slot$index.key", "") ?: "",
+            apiKey = secrets.get(secretName(index)) ?: prefs.getString("slot$index.key", "") ?: "",
             model = prefs.getString("slot$index.model", "") ?: "",
         )
     }
 
     fun saveCloudSlot(index: Int, slot: CloudSlot) {
         require(index in 0..2)
+        secrets.put(secretName(index), slot.apiKey.trim())
         prefs.edit()
             .putString("slot$index.endpoint", slot.endpoint.trim())
-            .putString("slot$index.key", slot.apiKey.trim())
+            .remove("slot$index.key")
             .putString("slot$index.model", slot.model.trim())
             .apply()
     }
+
+    private fun secretName(index: Int) = "slot$index.key"
 
     var providerChoice: ProviderChoice
         get() = when (val v = prefs.getString("provider", "cloud0")) {
@@ -100,21 +153,176 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("perm.a11y_actions", false)
         set(value) { prefs.edit().putBoolean("perm.a11y_actions", value).apply() }
 
+    /**
+     * Reading the UI tree is a separate gate from acting on it: dumping the screen
+     * exposes third-party app content (messages, balances), so it must be opt-in on its own.
+     */
+    var allowAccessibilityRead: Boolean
+        get() = prefs.getBoolean("perm.a11y_read", false)
+        set(value) { prefs.edit().putBoolean("perm.a11y_read", value).apply() }
+
+    /** Reading and writing files outside app storage; SAF roots are listed separately. */
+    var allowFileAccess: Boolean
+        get() = prefs.getBoolean("perm.files", false)
+        set(value) { prefs.edit().putBoolean("perm.files", value).apply() }
+
+    /** Durable memory the agent may read and extend. Off by default like every capability. */
+    var allowMemory: Boolean
+        get() = prefs.getBoolean("perm.memory", false)
+        set(value) { prefs.edit().putBoolean("perm.memory", value).apply() }
+
+    /** Remote MCP servers. Off by default: a configured URL alone must not enable calls. */
+    var allowMcp: Boolean
+        get() = prefs.getBoolean("perm.mcp", false)
+        set(value) { prefs.edit().putBoolean("perm.mcp", value).apply() }
+
+    /** Background subagents. Off by default: each one is another autonomous request. */
+    var allowSubagents: Boolean
+        get() = prefs.getBoolean("perm.subagents", false)
+        set(value) { prefs.edit().putBoolean("perm.subagents", value).apply() }
+
+    /** Web search and page reading. Read-only network access, still opt-in. */
+    var allowWeb: Boolean
+        get() = prefs.getBoolean("perm.web", false)
+        set(value) { prefs.edit().putBoolean("perm.web", value).apply() }
+
+    /** Device calendar through CalendarContract; the runtime permission is separate. */
+    var allowCalendar: Boolean
+        get() = prefs.getBoolean("perm.calendar", false)
+        set(value) { prefs.edit().putBoolean("perm.calendar", value).apply() }
+
+    /** One-shot scheduled agent tasks. */
+    var allowSchedules: Boolean
+        get() = prefs.getBoolean("perm.schedules", false)
+        set(value) { prefs.edit().putBoolean("perm.schedules", value).apply() }
+
+    /**
+     * Configured MCP servers. Tokens are stored in the same JSON for simplicity; the file
+     * itself is the EncryptedSharedPreferences-backed store, and the agent only sees the
+     * tools a server advertises.
+     */
+    val mcpServers: List<com.neuroagent.mcp.McpServerConfig>
+        get() = com.neuroagent.mcp.JsonRpcCodec.decodeServers(prefs.getString("mcp.servers", "[]") ?: "[]")
+
+    fun saveMcpServers(servers: List<com.neuroagent.mcp.McpServerConfig>) {
+        prefs.edit().putString("mcp.servers", com.neuroagent.mcp.JsonRpcCodec.encodeServers(servers)).apply()
+    }
+
+    fun addMcpServer(server: com.neuroagent.mcp.McpServerConfig) {
+        if (!server.isConfigured) return
+        val next = mcpServers.filterNot { it.name == server.name } + server
+        saveMcpServers(next)
+    }
+
+    fun removeMcpServer(name: String) {
+        saveMcpServers(mcpServers.filterNot { it.name == name })
+    }
+
+    /** SAF tree URIs the user granted via the folder picker. Empty until the user adds one. */
+    val fileRoots: Set<String>
+        get() = prefs.getStringSet("files.roots", emptySet())?.toSet() ?: emptySet()
+
+    fun addFileRoot(treeUri: String) {
+        if (treeUri.isBlank()) return
+        val next = fileRoots + treeUri
+        prefs.edit().putStringSet("files.roots", next).apply()
+    }
+
+    fun removeFileRoot(treeUri: String) {
+        val next = fileRoots - treeUri
+        prefs.edit().putStringSet("files.roots", next).apply()
+    }
+
+    /**
+     * Bumped whenever an appearance value changes. The activity re-reads the three
+     * appearance properties on each bump instead of subscribing to three separate flows.
+     */
+    val appearanceRevision = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** Appearance. Defaults: dark theme, 100 % text, system font, system language. */
+    var themeMode: ThemeMode
+        get() = when (prefs.getString("ui.theme", null)) {
+            "light" -> ThemeMode.LIGHT
+            "system" -> ThemeMode.SYSTEM
+            "dark" -> ThemeMode.DARK
+            else -> ThemeMode.DARK
+        }
+        set(value) {
+            prefs.edit().putString("ui.theme", value.name.lowercase()).apply()
+            appearanceRevision.value++
+        }
+
+    var fontScalePercent: Int
+        get() = prefs.getInt("ui.font_scale", 100).coerceIn(75, 200)
+        set(value) {
+            prefs.edit().putInt("ui.font_scale", value.coerceIn(75, 200)).apply()
+            appearanceRevision.value++
+        }
+
+    /** Absolute path of an imported user font, or "" for the system default. */
+    var fontPath: String
+        get() = prefs.getString("ui.font_path", "") ?: ""
+        set(value) {
+            prefs.edit().putString("ui.font_path", value).apply()
+            appearanceRevision.value++
+        }
+
+    /** Empty means "follow the system locale". */
+    var languageTag: String
+        get() = uiPrefs.getString("ui.language", "") ?: ""
+        set(value) {
+            uiPrefs.edit().putString("ui.language", value).apply()
+            appearanceRevision.value++
+        }
+
+    /**
+     * Copies a picked TTF/OTF into app storage. The original is often on a removable
+     * volume or a SAF document the process may lose access to; llama-style absolute
+     * paths also cannot address a content:// URI.
+     *
+     * @return the copied file, or null when the bytes are not a usable font.
+     */
+    fun importFont(displayName: String, bytes: ByteArray): File? {
+        // magic: 00010000 TrueType, OTTO CFF-flavoured OpenType, true/ttcf collections
+        val head = bytes.take(4).toByteArray()
+        val isTtf = head.size == 4 && head[0] == 0.toByte() && head[1] == 1.toByte() &&
+            head[2] == 0.toByte() && head[3] == 0.toByte()
+        val isOtf = bytes.size > 4 && String(bytes, 0, 4, Charsets.US_ASCII) == "OTTO"
+        if (!isTtf && !isOtf) return null
+        val safe = displayName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "font.ttf" }
+        fontDir.mkdirs()
+        val target = File(fontDir, safe)
+        return runCatching { target.writeBytes(bytes); target }.getOrNull()
+    }
+
     fun appendAuditLog(source: String, command: String, exitCode: Int) {
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
         val line = "$stamp [$source] exit=$exitCode ${command.replace('\n', ' ').take(200)}"
-        val prev = prefs.getString("audit.log", "") ?: ""
-        val next = (prev.lineSequence().filter { it.isNotBlank() } + line).toList().takeLast(40).joinToString("\n")
-        prefs.edit().putString("audit.log", next).apply()
+        runCatching {
+            logDir.mkdirs()
+            val f = File(logDir, "audit.log")
+            if (f.length() > MAX_LOG_BYTES) {
+                val old = File(logDir, "audit.1.log")
+                if (old.exists()) old.delete()
+                f.renameTo(old)
+            }
+            f.appendText(line + "\n")
+        }
     }
 
-    fun auditLog(): String = prefs.getString("audit.log", "") ?: ""
+    fun auditLog(): String = runCatching {
+        val f = File(logDir, "audit.log")
+        if (!f.exists()) "" else f.readText().takeLast(MAX_LOG_BYTES)
+    }.getOrDefault("")
 
     fun clearAuditLog() {
-        prefs.edit().remove("audit.log").apply()
+        runCatching { logDir.listFiles()?.forEach { it.delete() } }
     }
 
     companion object {
+        private const val MAX_LOG_BYTES = 64 * 1024
+        private const val KEY_SCHEMA = "schema.version"
+        private const val SCHEMA_VERSION = 2
         const val DEFAULT_SYSTEM_PROMPT =
             "Ты — NeuroAgent, автономный агент на Android. Для действий на устройстве используй инструменты. " +
                 "Сначала проверь состояние экрана, затем действуй, и после каждого действия проверяй результат. " +

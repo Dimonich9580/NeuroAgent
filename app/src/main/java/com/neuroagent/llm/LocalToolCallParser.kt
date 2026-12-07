@@ -27,7 +27,7 @@ class LocalToolCallParser(private val emit: (StreamEvent) -> Unit) {
         pending.append(token)
         while (true) {
             if (inTool) {
-                val end = pending.indexOf(close)
+                val end = matchingClose(pending.toString())
                 if (end < 0) return
                 emitToolCall(pending.substring(0, end))
                 pending = StringBuilder(pending.substring(end + close.length))
@@ -53,9 +53,37 @@ class LocalToolCallParser(private val emit: (StreamEvent) -> Unit) {
 
     /** Call when generation has finished. Flushes buffered text. */
     fun finish() {
-        if (!inTool && pending.isNotEmpty()) emit(StreamEvent.ContentDelta(pending.toString()))
+        if (inTool && pending.isNotEmpty()) {
+            // Unterminated block: showing the raw text is better than silently dropping it.
+            emit(StreamEvent.ContentDelta(open + pending))
+        } else if (pending.isNotEmpty()) {
+            emit(StreamEvent.ContentDelta(pending.toString()))
+        }
         pending = StringBuilder()
         emit(StreamEvent.Finished(if (toolIndex > 0) "tool_calls" else "stop"))
+    }
+
+    /**
+     * Arguments are free-form JSON and may legitimately contain the literal text of a
+     * nested call, so the closing tag is found by depth, not by the first occurrence.
+     * Returns the index of the matching close tag, or -1 while it is still incomplete.
+     */
+    private fun matchingClose(text: String): Int {
+        var index = 0
+        var depth = 0
+        while (true) {
+            val openAt = text.indexOf(open, index)
+            val closeAt = text.indexOf(close, index)
+            if (closeAt < 0) return -1
+            if (openAt in 0 until closeAt) {
+                depth++
+                index = openAt + open.length
+            } else {
+                if (depth == 0) return closeAt
+                depth--
+                index = closeAt + close.length
+            }
+        }
     }
 
     private fun emitToolCall(body: String) {

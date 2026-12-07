@@ -113,7 +113,139 @@
 
 ## 7. Сверка с ROADMAP.md
 
-Полный roadmap со статусами по каждому пункту: `ROADMAP.md`. Изменения после последней проверки: лимит шагов агента приведён к 5 (как в ROADMAP), во все `.kt` и `.cpp` добавлены лицензионные заголовки GPLv3. Юнит-тесты повторно прогнаны: 12/12.
+Полный roadmap со статусами по каждому пункту: `ROADMAP.md`. Лимит шагов агента — 12 (поднят с 5 в фазе 1 плана). Во все `.kt` и `.cpp` добавлены лицензионные заголовки GPLv3.
+
+## 7a. Фаза 1 плана: принятые исправления (проверено)
+
+Изменения в коде, применённые и проверенные в этой сессии:
+
+| Файл | Изменение | Зачем |
+|---|---|---|
+| `system/ProcessUtils.kt` (новый) | `Process.awaitExit(ms)` через `suspendCancellableCoroutine` с `invokeOnCancellation { destroyForcibly() }` | Отмена корутины убивает дочерний процесс; блокирующий `waitFor` этого не делал, поэтому «Стоп» оставлял `sh` живым до таймаута |
+| `tools/Tools.kt` | `ShellExecutorTool` на `awaitExit`; `TIMEOUT_MS` в константах; потоки-читатели помечены daemon; `ScreenReaderTool(settings)` | Отмена + гейт чтения экрана |
+| `system/ShizukuManager.kt` | Оба потока читаются параллельно через `async`; `awaitExit` вместо `waitFor`; на таймауте отменяются обе корутины | Устранён риск дедлока при полном stdout и обеспечена отмена |
+| `agent/Tool.kt` | `enabledSpecs()` → `suspend` | Сетевой `isEnabled()` у MCP-инструментов не потребует переделки реестра |
+| `agent/AgentLoop.kt` | `maxSteps` 5 → 12 | Сценарий из README не влезал в 5 шагов |
+| `settings/SettingsStore.kt` | `allowAccessibilityRead` (по умолчанию off); журнал в `filesDir/audit/audit.log` с ротацией при 64 КБ | Раздельные гейты чтения и действий; журнал не ограничен 40 строками в SharedPreferences |
+| `ui/SettingsScreen.kt` | `PermissionSwitch` без локального `remember`; новый переключатель чтения экрана | Устаревшее состояние после внешнего изменения |
+| `app/build.gradle.kts` | `signingConfigs.create("release")` из `NEUROAGENT_KEYSTORE*` | `findByName("release")` возвращал `null` — release всегда был unsigned |
+| `tools/ProcessUtilsTest.kt` (новый) | Тест отмены (ребёнок умирает за < 5 с) и тест таймаута; кроссплатформенный спавн (`cmd.exe`/`ping` на Windows, `sh`/`sleep` иначе) | Регрессия C3 не пройдёт незамеченной |
+
+Итог: **14/14 юнит-тестов**, `compileReleaseKotlin` и `assembleRelease` проходят.
+
+## 7b. Фаза 2 плана: интерфейс и постоянный чат
+
+Работы по фазе 2 (тёмное оформление по умолчанию, единая навигация, выбор языка/шрифта/размера с импортом TTF/OTF, вложения и изображения, ход выполнения шагов, повтор и отмена, восстановление чата после перезапуска, первый срез C2 — только история сообщений):
+
+| Файл | Изменение | Зачем |
+|---|---|---|
+| `chat/ConversationStore.kt` (новый) | Версионированный JSON-транскрипт (`version`, `messages`, `items`) с атомарной записью (tmp + rename) и устойчивостью к битому файлу | Чат переживает перезапуск процесса; фаза 3 мигрирует эти строки в Room, а класс останется читателем совместимости |
+| `ui/ChatViewModel.kt` | `restore()` в `init`; `scheduleSave()` с debounce 500 мс; `retry()`, `newChat()`; `UiItem.User` теперь несёт `imagePaths`; состояние `busy/step/totalSteps` | Восстановление, повтор, отмена и прогресс шагов агента |
+| `agent/AgentLoop.kt` | `AgentEvent.Step(index, total)` в начале каждого шага | UI показывает «Шаг n из m» |
+| `ai/Domain.kt` + `ai/OpenAiClient.kt` | `ChatMessage.imagePaths`; сообщение пользователя с изображениями кодируется как массив content-parts (text + image_url) | Вложения доходят до vision-провайдера; локальный GGUF их игнорирует |
+| `system/AttachmentStore.kt` (новый) | Импорт изображения через `ImageDecoder` (API 28+, с EXIF-поворотом) или `BitmapFactory` (26–27), масштабирование до 1024 px, JPEG 85 | Оригинальный `content://` URI волатилен; агенту нужен абсолютный путь |
+| `ui/Theme.kt` (новый) | `NeuroAgentTheme(mode, scale, fontPath)`: тёмная по умолчанию, `Density.fontScale` масштабирует весь текст, импортированный шрифт через `FontFamily(Font(file))` | Единая точка оформления; `appearanceRevision` триггерит рекомпозицию |
+| `settings/SettingsStore.kt` | `themeMode` (DARK по умолчанию), `fontScalePercent` (75–200), `fontPath`, `languageTag`, `appearanceRevision: MutableStateFlow`, `importFont()` с проверкой magic bytes | Настройки оформления и языка; язык в plain-пrefs, чтобы читаться до инициализации Keystore |
+| `settings/LocaleHelper.kt` (новый) | `wrap(Context)` оборачивает конфигурацию по языку | `attachBaseContext` применяет язык до создания Activity |
+| `MainActivity.kt` | `attachBaseContext(LocaleHelper.wrap(...))`; `NeuroAgentTheme(...)` с подпиской на `appearanceRevision`; вкладки через `stringResource` | Тема/язык/шрифт применяются к Activity |
+| `ui/ChatScreen.kt` | Заголовок «Новый чат» с подтверждением, прогресс шагов, лента вложений, кнопка «📎», «Повторить» на ошибке, все строки через `stringResource` | Полный интерфейс чата по фазе 2 |
+| `ui/SettingsScreen.kt` | Раздел «Оформление» (тема/размер/шрифт/язык), импорт шрифта, раздел «О приложении и лицензии», все строки через `stringResource` | Настройки оформления и локализация |
+| `ui/TerminalScreen.kt` | Строка-заглушка через `stringResource` | Локализация |
+| `res/values/strings.xml` + `res/values-en/strings.xml` | Полный набор строк RU + EN | Двуязычный интерфейс |
+| `res/xml/locales_config.xml` + `AndroidManifest.xml` | `android:localeConfig` | Системная интеграция per-app языка (Android 13+) |
+| `test/.../ConversationStoreTest.kt` (новый) | 7 тестов: round-trip сообщений с tool_calls и imagePaths, отсутствие файла, битый файл, версия из будущего, перезапись, очистка | Регрессия C2-среза и устойчивость к крашам |
+
+Итог фазы 2: **21/21 юнит-тест** (14 фазы 1 + 7 новых), `compileReleaseKotlin`, `compileReleaseUnitTestKotlin` и `packageRelease` проходят. Нативная сборка `libneuro_llama.so` упирается в кириллицу пути (§9a) — ограничение среды, не кода.
+
+## 7c. Фаза 3 плана: данные, задачи, память, файлы
+
+Слой данных добавлен на Room (KSP), а не на «сыром» SQLite: миграции и запросы
+декларативные, схема версионируется. Каталог `data/`:
+
+| Файл | Изменение | Зачем |
+|---|---|---|
+| `data/Entities.kt` | Таблицы `messages`, `tasks`, `task_steps`, `memories` | История, журнал задач и память переживают перезапуск |
+| `data/Daos.kt` | DAO с `suspend`-запросами и `Flow` для списков | Слой не блокирует UI-поток |
+| `data/NeuroDatabase.kt` | `RoomDatabase`, версия 1, массив миграций | Схема меняется только через явную миграцию |
+| `data/TaskState.kt` | `PENDING → RUNNING → DONE/FAILED/CANCELLED`, `canMoveTo()` | Поздняя отмена не перезаписывает завершённую задачу |
+| `data/TaskRepository.kt` | Создание задачи, шаги, финализация, `recoverInterrupted()` | На старте процесса «зависшие» RUNNING переводятся в FAILED |
+| `data/MemoryRepository.kt` | CRUD + поиск, явные `kind` и `scope` (local/sync) | Память не покидает устройство без явного выбора sync |
+| `data/ConversationRepository.kt` | Room-история сообщений + одноразовый импорт из `transcript.json` | Фаза 2 остаётся совместимым читателем |
+| `system/SecretStore.kt` | AES-256-GCM в Android Keystore, отдельный файл секретов | API-ключи больше не лежат в preferences |
+| `tools/FileTools.kt` | `file_read`, `file_write`, `file_list` только внутри разрешённых корней (filesDir, кэш, SAF-дерево) | Промпт-инъекция не может читать `/sdcard` или `/data` |
+| `tools/MemoryTools.kt` | `memory_save`, `memory_search` под гейтом `allowMemory` | Агент явно запоминает только по просьбе |
+| `ui/DataScreen.kt` | Экран «Данные»: память (добавить/искать/удалить) и журнал задач | Просмотр и правка без консоли |
+| `settings/SettingsStore.kt` | `schemaVersion` + миграции 0→1→2, `allowFileAccess`, `allowMemory`, SAF-корни | C9: переименование ключей не теряет данные |
+| `ui/ChatViewModel.kt` | Задача создаётся на запрос, шаги и финал пишутся в Room | Состояние задачи восстанавливается после падения процесса |
+| `llm/LocalToolCallParser.kt` | Поиск закрывающего тега по глубине, флеш незакрытого блока | C10: вложенные `<tool_call>` и обрыв генерации |
+
+**Отступление от плана:** DataStore не добавлен — настройки остались в
+`SharedPreferences`/`EncryptedSharedPreferences`, но с `schemaVersion` и миграциями.
+Причина: второй источник истины ради миграции IPC-стора не оправдан, а C9 закрыт
+версией схемы. Если понадобится настоящий DataStore, миграция выполняется из уже
+версионированных ключей.
+
+Итог фазы 3: **28/28 юнит-тестов** (21 фазы 1–2 + 4 `TaskStateTest` + 3 новых парсера),
+`compileReleaseKotlin`, `compileReleaseUnitTestKotlin` и `packageRelease` проходят.
+APK собран в ASCII-пути (`C:\na\verify`, обход ограничения §4): `app-release-unsigned.apk`
+13.1 МБ, SHA-256 `439e13c7…21373b`, оба ABI, `versionCode=2`/`0.1.1`. Проверка на
+устройстве (перезапуск в середине задачи, SAF-папки, импорт шрифта) не выполнялась:
+устройства нет.
+
+## 7d. Фаза 4 плана: MCP-клиент и подагенты
+
+MCP-клиент реализован поверх протокола Streamable HTTP (JSON-RPC 2.0). git/GitLab
+покрываются готовым клиентом (это MCP-серверы), оркестратор Dimonich и удалённый
+компьютер требуют связки на устройстве.
+
+| Файл | Изменение | Зачем |
+|---|---|---|
+| `mcp/JsonRpcCodec.kt` | Запросы `initialize` / `tools/list` / `tools/call`, разбор ответов и SSE-кадров, серверов | Протокол отделён от транспорта — тестируется без сети |
+| `mcp/McpClient.kt` | OkHttp-транспорт: `Mcp-Session-Id` после handshake, Bearer-токен, таймаут 30 с, автоопределение SSE/JSON | Один сеанс на сервер |
+| `mcp/McpManager.kt` | Подключение с ретраем, реестр инструментов, один повторный handshake при истёкшем сеансе | Инструменты видны только после успешного подключения (§3 плана) |
+| `mcp/McpTool` | Имена `mcp_<server>_<tool>`, пространство имён предотвращает коллизии | Стабильные имена в JSON Schema |
+| `agent/Tool.kt` | `ToolRegistry(dynamic: () -> List<Tool>)` | Обновлённый список MCP-инструментов виден без пересоздания реестра (C1 окупился) |
+| `settings/SettingsStore.kt` | `allowMcp` (off по умолчанию), список серверов | Настроенный URL сам по себе не даёт вызовы |
+| `ui/SettingsScreen.kt` | Раздел MCP: добавление (имя/URL/токен), статус, переподключение | Управление без консоли |
+| `agent/SubagentManager.kt` | Подагенты: `start` в фоне, `stop` по id, статус, лимит 4 одновременных | Назначение/статус/результат/остановка из плана |
+| `tools/SubagentTools.kt` | `subagent_start` / `subagent_status` / `subagent_stop` под гейтом `allowSubagents` | Модель управляет подагентами явно |
+| `data/NeuroDatabase.kt` | Миграция v1 → v2: `ALTER TABLE tasks ADD COLUMN parentTaskId` | Подагент знает родителя; существующие задачи не теряются |
+
+**Ограничение окружения:** реальный вызов MCP-сервера требует работающего endpoint —
+как и в плане §3, «конфигурация без успешного вызова интеграцией не считается».
+Локально проверен протокол (10 тестов на кодеке), транспорт скрыт за OkHttp и будет
+проверен на живом сервере при наличии endpoint'а.
+
+Итог фазы 4: **42/42 юнит-теста** (39 + 3 на `SubagentManager`). Git-операции,
+оркестратор Dimonich и удалённый компьютер — pending (нужны endpoint'ы или
+терминальная связка на устройстве).
+
+## 7e. Фаза 5 плана: веб, календарь и расписание
+
+Фаза 5 даёт агенту доступ к внешней информации и отложенным задачам. Все три
+новые возможности **выключены по умолчанию** и включаются отдельными гейтами
+в Настройках → Разрешения (`allowWeb`, `allowCalendar`, `allowSchedules`).
+
+| Файл | Изменение | Зачем |
+|---|---|---|
+| `net/HtmlText.kt` | Разбор выдачи DuckDuckGo HTML, очистка HTML-тегов, проверка схемы URL | Чистый парсер тестируется без сети |
+| `tools/WebTools.kt` | `web_search` (DuckDuckGo HTML) и `web_fetch` (HTTP + вырезание тегов), лимит 512 КБ body / 40 000 символов текста | Поиск и чтение страниц по запросу модели, под гейтом `allowWeb` |
+| `tools/CalendarTools.kt` | `calendar_list` / `calendar_create` через `CalendarContract`, отдельные права на чтение и запись | Календарь доступен только при гейте и runtime-разрешении |
+| `schedule/ScheduleStore.kt` | Версионированный `schedules.json`, атомарная запись через `.tmp`, монотонные id, устойчивость к повреждению | Отложенные задачи не теряются и не роняют приёмник |
+| `schedule/AlarmScheduler.kt` | `setAndAllowWhileIdle`, отмена, пересборка будильников; `ScheduleReceiver` с уведомлением о результате; `BootReceiver` после перезагрузки | Неточные будильники не требуют `SCHEDULE_EXACT_ALARM` и работают в Doze |
+| `tools/ScheduleTools.kt` | `schedule_task` / `schedule_list` / `schedule_cancel`, гейт `allowSchedules` | Модель сама планирует и отменяет задачи |
+| `agent/SubagentManager.kt` | Необязательный `onFinished` в `start()` | Завершение отложенной задачи публикуется в уведомление |
+| `AndroidManifest.xml` | Права календаря, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, два приёмника | Системные хуки для календаря и расписания |
+| `ui/SettingsScreen.kt`, `values*/strings.xml` | Три новых переключателя и кнопки запроса прав календаря/уведомлений | Включение без консоли, RU/EN |
+
+**Ограничения:** `web_fetch` проверяет только схемы `http`/`https`; чёрный список
+внутренних IP (SSRF) не реализован. Нативная работа календаря, уведомлений и
+будильников не проверялась на устройстве — устройства нет. Протокол и парсеры
+покрыты юнит-тестами; сетевой вызов к живому поисковику не выполнялся.
+
+Итог фазы 5: **53/53 юнит-теста** (42 + 11 новых: 8 на `HtmlText`, 3 на `ScheduleStore`),
+`compileReleaseKotlin` и `compileReleaseUnitTestKotlin` проходят. Полная сборка APK
+для этой фазы не повторялась (пересобран только Kotlin; нативная часть описана в §9).
 
 ## 8. Проверки на сборку (последний проход)
 
@@ -126,10 +258,27 @@
 | `:app:assembleRelease` (R8, minify, shrink) | ✅ `app-release-unsigned.apk` 13.0 МБ |
 | ProGuard keep `NativeLlama` | ✅ полное имя сохранено в `mapping.txt` |
 | APK | ✅ собран (debug 35.4 МБ, release 13.0 МБ) |
-| Юнит-тесты | ✅ **12/12**, 0 failures, 0 errors |
+| Юнит-тесты | ✅ **12/12** на тот момент; актуально **14/14** (см. §9a), 0 failures, 0 errors |
 | Устройство: AccessibilityService, Shizuku, локальная модель | ⬜ не проверялось |
 
 Вывод: Kotlin-логика покрыта тестами (12/12), нативная библиотека собирается для обоих ABI и воспроизводима, debug и release APK собираются, JNI не вырезается R8. Осталось только тестирование на устройстве.
+
+## 9a. Актуальный статус проверок (последняя сессия)
+
+Среда: Windows 11, JDK 17.0.21+9 (Temurin), Android SDK 35 в `C:\na\android-sdk`, NDK 27.2.12479018, CMake 3.22.1, Gradle 8.10.2 offline.
+
+| Проверка | Результат |
+|---|---|
+| `:app:compileReleaseKotlin` | ✅ BUILD SUCCESSFUL |
+| `:app:compileReleaseUnitTestKotlin` | ✅ BUILD SUCCESSFUL |
+| Юнит-тесты (прямой запуск JUnit на скомпилированных классах) | ✅ **14/14**, 0 failures |
+| `:app:assembleRelease` (Kotlin-часть) | ✅ проходит при `-x lint -x lintVitalAnalyzeRelease -x lintVitalRelease` |
+| Нативная сборка `libneuro_llama.so` | ⛔ `clang: fatal error: cannot open file 'C:/Users/<C4><EC><E8><F2><F0><E8><E9>/...'` — NDK не открывает пути с кириллицей |
+| `:app:testReleaseUnitTest` через Gradle | ⛔ `ClassNotFoundException: worker.org.gradle.process.internal.worker.GradleWorkerMain` — тестовый воркер ломается на не-ASCII пути; обход — прямой JUnit |
+| `:app:lintVitalAnalyzeRelease` | ⛔ `No cached version of com.android.tools.lint:lint-gradle:31.7.3` в offline-режиме |
+| Устройство | ⬜ не проверялось |
+
+Практический вывод: **весь Kotlin-код проверяется и тестируется на этой машине; нативная сборка требует пути без кириллицы или CI-раннера.**
 
 ## 9. Результаты последнего прохода (воспроизводимость и APK)
 

@@ -128,7 +128,23 @@ class OpenAiClient(
 
     private fun encodeMessage(m: ChatMessage): JsonObject = buildJsonObject {
         put("role", m.role.name.lowercase())
-        if (m.content != null) put("content", m.content) else put("content", JsonPrimitive(null as String?))
+        // Vision: a user message with images becomes a content-parts array (OpenAI-compatible).
+        if (m.imagePaths.isNotEmpty() && m.role == Role.USER) {
+            putJsonArray("content") {
+                add(buildJsonObject { put("type", "text"); put("text", m.content.orEmpty()) })
+                for (path in m.imagePaths) {
+                    val url = runCatching { imageDataUrl(path) }.getOrNull()
+                    if (url != null) add(buildJsonObject {
+                        put("type", "image_url")
+                        putJsonObject("image_url") { put("url", url) }
+                    })
+                }
+            }
+        } else if (m.content != null) {
+            put("content", m.content)
+        } else {
+            put("content", JsonPrimitive(null as String?))
+        }
         if (m.toolCalls.isNotEmpty()) {
             putJsonArray("tool_calls") {
                 m.toolCalls.forEach { c ->
@@ -144,6 +160,21 @@ class OpenAiClient(
             }
         }
         m.toolCallId?.let { put("tool_call_id", it) }
+    }
+
+    /** Reads a local image file and inlines it as a data: URL. Files above 4 MB are skipped. */
+    internal fun imageDataUrl(path: String): String {
+        val file = java.io.File(path)
+        require(file.isFile && file.length() in 1..MAX_IMAGE_BYTES) { "image too large or missing: $path" }
+        val mime = when (file.extension.lowercase()) {
+            "png" -> "image/png"
+            "gif" -> "image/gif"
+            "webp" -> "image/webp"
+            "bmp" -> "image/bmp"
+            else -> "image/jpeg"
+        }
+        val b64 = android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
+        return "data:$mime;base64,$b64"
     }
 
     /** Converts one SSE chunk into zero or more [StreamEvent]s. */
@@ -184,4 +215,9 @@ class OpenAiClient(
 
     private fun JsonElement.stringOrNull(): String? =
         (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    companion object {
+        /** 4 MB raw: base64 grows it ~4/3 and providers cap request bodies well below this. */
+        const val MAX_IMAGE_BYTES = 4L * 1024 * 1024
+    }
 }
