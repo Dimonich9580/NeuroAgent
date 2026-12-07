@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
 sealed interface AgentEvent {
+    /** Emitted at the start of every model turn, so the UI can show "step n of m". */
+    data class Step(val index: Int, val total: Int) : AgentEvent
     data class Token(val text: String) : AgentEvent
     data class Reasoning(val text: String) : AgentEvent
     data class ToolStarted(val call: ToolCall) : AgentEvent
@@ -42,7 +44,8 @@ class AgentLoop(
      */
     fun run(history: List<ChatMessage>): Flow<AgentEvent> = flow {
         val messages = history.toMutableList()
-        repeat(maxSteps) {
+        repeat(maxSteps) { step ->
+            emit(AgentEvent.Step(step + 1, maxSteps))
             val text = StringBuilder()
             val acc = ToolCallAccumulator()
 

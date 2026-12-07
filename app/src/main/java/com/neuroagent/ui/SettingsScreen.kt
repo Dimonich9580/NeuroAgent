@@ -27,11 +27,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,13 +42,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.neuroagent.NeuroAgentApp
+import com.neuroagent.R
 import com.neuroagent.settings.CloudSlot
 import com.neuroagent.settings.ProviderChoice
+import com.neuroagent.settings.ThemeMode
 import com.neuroagent.system.NeuroAccessibilityService
 import com.neuroagent.system.ShizukuManager
 import kotlinx.coroutines.Dispatchers
@@ -64,10 +70,14 @@ fun SettingsScreen() {
     var localPath by remember { mutableStateOf(s.localModelUri) }
     var status by remember { mutableStateOf("") }
     var audit by remember { mutableStateOf(s.auditLog()) }
+    var theme by remember { mutableStateOf(s.themeMode) }
+    var fontScale by remember { mutableFloatStateOf(s.fontScalePercent.toFloat()) }
+    var fontPath by remember { mutableStateOf(s.fontPath) }
+    var language by remember { mutableStateOf(s.languageTag) }
 
     val pickModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
-            status = "Копирование модели…"
+            status = context.getString(R.string.settings_copying_model)
             // Copy into app-private storage: llama.cpp needs a real file path, not a content:// URI.
             val target = withContext(Dispatchers.IO) {
                 val dir = File(context.filesDir, "models").apply { mkdirs() }
@@ -78,56 +88,159 @@ fun SettingsScreen() {
             }
             localPath = target.absolutePath
             s.localModelUri = localPath
-            status = "Модель сохранена: ${target.name}"
+            status = context.getString(R.string.settings_model_saved, target.name)
+        }
+    }
+
+    // A font must be copied and validated before it can be referenced by absolute path.
+    val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            }
+            val file = bytes?.let { s.importFont(uri.lastPathSegment ?: "font.ttf", it) }
+            if (file == null) {
+                status = context.getString(R.string.settings_font_bad)
+            } else {
+                s.fontPath = file.absolutePath
+                fontPath = file.absolutePath
+                status = context.getString(R.string.settings_font_imported, file.name)
+            }
         }
     }
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
-        Text("Провайдер ИИ", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.settings_ai_provider), style = MaterialTheme.typography.titleMedium)
         for (i in 0..2) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = choice == ProviderChoice.Cloud(i), onClick = {
                     choice = ProviderChoice.Cloud(i); s.providerChoice = choice
                 })
-                Text("Облако, слот ${i + 1}")
+                Text(stringResource(R.string.settings_cloud_slot, i + 1))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             RadioButton(selected = choice == ProviderChoice.Local, onClick = {
                 choice = ProviderChoice.Local; s.providerChoice = choice
             })
-            Text("Локально (GGUF)")
+            Text(stringResource(R.string.settings_local_gguf))
         }
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
-        for (i in 0..2) CloudSlotEditor(i, s.cloudSlot(i)) { slot -> s.saveCloudSlot(i, slot); status = "Слот ${i + 1} сохранён" }
+        for (i in 0..2) CloudSlotEditor(i, s.cloudSlot(i)) { slot ->
+            s.saveCloudSlot(i, slot)
+            status = context.getString(R.string.settings_slot_saved, i + 1)
+        }
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        Text("Локальная модель", style = MaterialTheme.typography.titleMedium)
-        Text(if (localPath.isEmpty()) "Модель не выбрана" else localPath, style = MaterialTheme.typography.bodySmall)
-        Button(onClick = { pickModel.launch(arrayOf("*/*")) }, modifier = Modifier.padding(vertical = 4.dp)) { Text("Выбрать GGUF-файл") }
-
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        Text("Разрешения", style = MaterialTheme.typography.titleMedium)
-        PermissionSwitch("Shell-команды (терминал и агент)", s.allowShell) { s.allowShell = it }
-        PermissionSwitch("Привилегированные команды (Shizuku)", s.allowShizuku) { s.allowShizuku = it }
-        PermissionSwitch("Чтение экрана (дерево UI)", s.allowAccessibilityRead) { s.allowAccessibilityRead = it }
-        PermissionSwitch("Действия на экране (клики, ввод)", s.allowAccessibilityActions) { s.allowAccessibilityActions = it }
+        Text(stringResource(R.string.settings_local_model), style = MaterialTheme.typography.titleMedium)
         Text(
-            "Accessibility: " + if (NeuroAccessibilityService.instance != null) "включён" else "выключен",
+            if (localPath.isEmpty()) stringResource(R.string.settings_model_not_selected) else localPath,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Button(onClick = { pickModel.launch(arrayOf("*/*")) }, modifier = Modifier.padding(vertical = 4.dp)) {
+            Text(stringResource(R.string.settings_pick_gguf))
+        }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text(stringResource(R.string.settings_appearance), style = MaterialTheme.typography.titleMedium)
+
+        Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.labelLarge)
+        ThemeMode.entries.forEach { mode ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = theme == mode, onClick = { theme = mode; s.themeMode = mode })
+                Text(
+                    stringResource(
+                        when (mode) {
+                            ThemeMode.DARK -> R.string.settings_theme_dark
+                            ThemeMode.LIGHT -> R.string.settings_theme_light
+                            ThemeMode.SYSTEM -> R.string.settings_theme_system
+                        },
+                    ),
+                )
+            }
+        }
+
+        Text(
+            stringResource(R.string.settings_text_size, fontScale.toInt()),
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Slider(
+            value = fontScale,
+            onValueChange = { fontScale = it },
+            onValueChangeFinished = { s.fontScalePercent = fontScale.toInt() },
+            valueRange = 75f..200f,
+            steps = 24,
+        )
+
+        Text(
+            stringResource(R.string.settings_font) + ": " +
+                fontPath.substringAfterLast('/').ifEmpty { stringResource(R.string.settings_font_default) },
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { pickFont.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream", "*/*")) }) {
+                Text(stringResource(R.string.settings_font_import))
+            }
+            if (fontPath.isNotEmpty()) {
+                TextButton(onClick = { s.fontPath = ""; fontPath = "" }) {
+                    Text(stringResource(R.string.settings_font_default))
+                }
+            }
+        }
+
+        Text(
+            stringResource(R.string.settings_language),
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        listOf(
+            "" to R.string.settings_lang_system,
+            "ru" to R.string.settings_lang_ru,
+            "en" to R.string.settings_lang_en,
+        ).forEach { (tag, label) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = language == tag, onClick = {
+                    language = tag
+                    s.languageTag = tag
+                    status = context.getString(R.string.settings_language_saved)
+                    // Resources are resolved from the base context, so a switch needs recreation.
+                    (context as? android.app.Activity)?.recreate()
+                })
+                Text(stringResource(label))
+            }
+        }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text(stringResource(R.string.settings_permissions), style = MaterialTheme.typography.titleMedium)
+        PermissionSwitch(stringResource(R.string.settings_perm_shell), s.allowShell) { s.allowShell = it }
+        PermissionSwitch(stringResource(R.string.settings_perm_shizuku), s.allowShizuku) { s.allowShizuku = it }
+        PermissionSwitch(stringResource(R.string.settings_perm_a11y_read), s.allowAccessibilityRead) { s.allowAccessibilityRead = it }
+        PermissionSwitch(stringResource(R.string.settings_perm_a11y_actions), s.allowAccessibilityActions) { s.allowAccessibilityActions = it }
+        Text(
+            stringResource(
+                R.string.settings_a11y_state,
+                stringResource(if (NeuroAccessibilityService.instance != null) R.string.settings_on else R.string.settings_off),
+            ),
             modifier = Modifier.padding(top = 4.dp),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }) { Text("Спец. возможности") }
+            }) { Text(stringResource(R.string.settings_open_a11y)) }
             Button(onClick = { ShizukuManager.requestPermission() }) {
-                Text(if (ShizukuManager.isGranted) "Shizuku: разрешено" else "Запросить Shizuku")
+                Text(
+                    stringResource(
+                        if (ShizukuManager.isGranted) R.string.settings_shizuku_granted else R.string.settings_shizuku_request,
+                    ),
+                )
             }
         }
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        Text("Системный промпт", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.settings_system_prompt), style = MaterialTheme.typography.titleMedium)
         var prompt by remember { mutableStateOf(s.systemPrompt) }
         OutlinedTextField(
             value = prompt,
@@ -138,21 +251,25 @@ fun SettingsScreen() {
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Журнал команд", style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = { s.clearAuditLog(); audit = "" }) { Text("Очистить") }
+            Text(stringResource(R.string.settings_audit_title), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { s.clearAuditLog(); audit = "" }) { Text(stringResource(R.string.settings_audit_clear)) }
         }
-        Text(
-            "Последние shell- и Shizuku-команды агента и терминала. Ключи API сюда не пишутся.",
-            style = MaterialTheme.typography.bodySmall,
-        )
+        Text(stringResource(R.string.settings_audit_hint), style = MaterialTheme.typography.bodySmall)
         SelectionContainer {
             Text(
-                audit.ifBlank { "Пока пусто" },
+                audit.ifBlank { stringResource(R.string.settings_audit_empty) },
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             )
         }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text(stringResource(R.string.settings_licenses), style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(R.string.settings_licenses_body, com.neuroagent.BuildConfig.VERSION_NAME),
+            style = MaterialTheme.typography.bodySmall,
+        )
 
         if (status.isNotEmpty()) Text(status, modifier = Modifier.padding(top = 8.dp))
     }
@@ -164,18 +281,20 @@ private fun CloudSlotEditor(index: Int, initial: CloudSlot, onSave: (CloudSlot) 
     var key by remember { mutableStateOf(initial.apiKey) }
     var model by remember { mutableStateOf(initial.model) }
     Column(Modifier.padding(vertical = 6.dp)) {
-        Text("Слот ${index + 1} (OpenAI-совместимый)", style = MaterialTheme.typography.labelLarge)
-        OutlinedTextField(endpoint, { endpoint = it }, label = { Text("Endpoint, напр. https://api.openai.com/v1") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Text(stringResource(R.string.settings_slot_header, index + 1), style = MaterialTheme.typography.labelLarge)
+        OutlinedTextField(endpoint, { endpoint = it }, label = { Text(stringResource(R.string.settings_endpoint_label)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(
             key,
             { key = it },
-            label = { Text("API key") },
+            label = { Text(stringResource(R.string.settings_api_key_label)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
         )
-        OutlinedTextField(model, { model = it }, label = { Text("Model name, напр. gpt-4o-mini") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Button(onClick = { onSave(CloudSlot(endpoint, key, model)) }) { Text("Сохранить слот ${index + 1}") }
+        OutlinedTextField(model, { model = it }, label = { Text(stringResource(R.string.settings_model_label)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Button(onClick = { onSave(CloudSlot(endpoint, key, model)) }) {
+            Text(stringResource(R.string.settings_save_slot, index + 1))
+        }
     }
 }
 

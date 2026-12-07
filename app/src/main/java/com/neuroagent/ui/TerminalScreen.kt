@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.neuroagent.NeuroAgentApp
+import com.neuroagent.R
 import com.neuroagent.tools.ShellExecutorTool
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
@@ -117,7 +119,7 @@ fun TerminalScreen() {
     Column(Modifier.fillMaxSize().padding(8.dp).background(Color(0xFF111111))) {
         if (!app.settings.allowShell) {
             Text(
-                "Выполнение команд отключено. Включите «Shell-команды» в Настройках → Разрешения.",
+                stringResource(R.string.terminal_disabled),
                 color = Color(0xFFF5F543), modifier = Modifier.padding(8.dp), fontSize = 13.sp,
             )
         }

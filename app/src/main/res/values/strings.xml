@@ -3,4 +3,85 @@
     <string name="app_name">NeuroAgent</string>
     <string name="a11y_service_label">NeuroAgent: управление экраном</string>
     <string name="a11y_service_description">Позволяет агенту читать дерево интерфейса и выполнять жесты и ввод текста. Работает только когда вы включили эту возможность в NeuroAgent.</string>
+
+    <!-- Навигация -->
+    <string name="tab_chat">Чат</string>
+    <string name="tab_terminal">Терминал</string>
+    <string name="tab_push">Пульт</string>
+    <string name="tab_settings">Настройки</string>
+
+    <!-- Чат -->
+    <string name="chat_new">Новый чат</string>
+    <string name="chat_clear_confirm">Удалить историю переписки? Действие необратимо.</string>
+    <string name="chat_placeholder">Например: включи Wi-Fi</string>
+    <string name="chat_send">Отправить</string>
+    <string name="chat_stop">Стоп</string>
+    <string name="chat_retry">Повторить</string>
+    <string name="chat_attach">Вложить изображение</string>
+    <string name="chat_attach_remove">Убрать вложение</string>
+    <string name="chat_step_progress">Шаг %1$d из %2$d</string>
+    <string name="chat_cot_expand">▸ Ход рассуждений</string>
+    <string name="chat_cot_collapse">▾ Ход рассуждений</string>
+    <string name="chat_tool_label">🔧 %1$s</string>
+    <string name="chat_tool_ok">✓ %1$s</string>
+    <string name="chat_tool_fail">✗ %1$s</string>
+    <string name="chat_thinking">…</string>
+    <string name="chat_image_alt">Изображение</string>
+    <string name="chat_empty">Задайте задачу. Агент вызывает инструменты и показывает каждый шаг.</string>
+    <string name="chat_restored">История восстановлена после перезапуска</string>
+
+    <!-- Настройки -->
+    <string name="settings_ai_provider">Провайдер ИИ</string>
+    <string name="settings_cloud_slot">Облако, слот %1$d</string>
+    <string name="settings_local_gguf">Локально (GGUF)</string>
+    <string name="settings_slot_header">Слот %1$d (OpenAI-совместимый)</string>
+    <string name="settings_endpoint_label">Endpoint, напр. https://api.openai.com/v1</string>
+    <string name="settings_api_key_label">API key</string>
+    <string name="settings_model_label">Model name, напр. gpt-4o-mini</string>
+    <string name="settings_save_slot">Сохранить слот %1$d</string>
+    <string name="settings_slot_saved">Слот %1$d сохранён</string>
+    <string name="settings_local_model">Локальная модель</string>
+    <string name="settings_model_not_selected">Модель не выбрана</string>
+    <string name="settings_pick_gguf">Выбрать GGUF-файл</string>
+    <string name="settings_copying_model">Копирование модели…</string>
+    <string name="settings_model_saved">Модель сохранена: %1$s</string>
+    <string name="settings_permissions">Разрешения</string>
+    <string name="settings_perm_shell">Shell-команды (терминал и агент)</string>
+    <string name="settings_perm_shizuku">Привилегированные команды (Shizuku)</string>
+    <string name="settings_perm_a11y_read">Чтение экрана (дерево UI)</string>
+    <string name="settings_perm_a11y_actions">Действия на экране (клики, ввод)</string>
+    <string name="settings_a11y_state">Accessibility: %1$s</string>
+    <string name="settings_on">включён</string>
+    <string name="settings_off">выключен</string>
+    <string name="settings_open_a11y">Спец. возможности</string>
+    <string name="settings_shizuku_granted">Shizuku: разрешено</string>
+    <string name="settings_shizuku_request">Запросить Shizuku</string>
+    <string name="settings_system_prompt">Системный промпт</string>
+    <string name="settings_appearance">Оформление</string>
+    <string name="settings_theme">Тема</string>
+    <string name="settings_theme_dark">Тёмная</string>
+    <string name="settings_theme_light">Светлая</string>
+    <string name="settings_theme_system">Как в системе</string>
+    <string name="settings_text_size">Размер текста: %1$d%%</string>
+    <string name="settings_font">Шрифт интерфейса</string>
+    <string name="settings_font_default">По умолчанию</string>
+    <string name="settings_font_import">Импортировать TTF/OTF</string>
+    <string name="settings_font_imported">Шрифт добавлен: %1$s</string>
+    <string name="settings_font_bad">Файл не подходит: нужен шрифт TTF или OTF</string>
+    <string name="settings_language">Язык интерфейса</string>
+    <string name="settings_lang_system">Как в системе</string>
+    <string name="settings_lang_ru">Русский</string>
+    <string name="settings_lang_en">English</string>
+    <string name="settings_language_saved">Язык применён</string>
+    <string name="settings_audit_title">Журнал команд</string>
+    <string name="settings_audit_clear">Очистить</string>
+    <string name="settings_audit_hint">Последние shell- и Shizuku-команды агента и терминала. Ключи API сюда не пишутся.</string>
+    <string name="settings_audit_empty">Пока пусто</string>
+    <string name="settings_licenses">О приложении и лицензии</string>
+    <string name="settings_licenses_body">NeuroAgent — свободное ПО под GPLv3. Полный текст лицензии — в файле LICENSE репозитория.\n\nСторонние компоненты:\n• llama.cpp — MIT\n• Shizuku API — Apache 2.0\n• OkHttp, kotlinx.coroutines, kotlinx.serialization — Apache 2.0\n• AndroidX / Compose / Material 3 — Apache 2.0\n\nСторонние шрифты в сборку не входят. Пользователь может импортировать собственный TTF/OTF в разделе «Шрифт интерфейса».\n\nВерсия %1$s</string>
+
+    <!-- Терминал -->
+    <string name="terminal_disabled">Выполнение команд отключено. Включите «Shell-команды» в Настройках → Разрешения.</string>
+    <string name="terminal_run">Выполнить</string>
+    <string name="terminal_history">Предыдущая команда</string>
 </resources>

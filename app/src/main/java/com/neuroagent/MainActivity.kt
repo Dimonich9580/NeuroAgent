@@ -9,10 +9,11 @@
  */
 package com.neuroagent
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -21,27 +22,44 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.neuroagent.settings.LocaleHelper
 import com.neuroagent.ui.ChatScreen
+import com.neuroagent.ui.NeuroAgentTheme
 import com.neuroagent.ui.SettingsScreen
 import com.neuroagent.ui.TerminalScreen
 import com.neuroagent.ui.TermuxPushScreen
 
 class MainActivity : ComponentActivity() {
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val app = application as NeuroAgentApp
         setContent {
-            val dark = isSystemInDarkTheme()
-            MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
-                Surface(modifier = Modifier.fillMaxSize()) { AppRoot() }
+            val s = app.settings
+            val revision by s.appearanceRevision.collectAsState()
+            // Reading through revision makes the theme recompose when a setting changes.
+            val themeMode = remember(revision) { s.themeMode }
+            val fontScale = remember(revision) { s.fontScalePercent }
+            val fontPath = remember(revision) { s.fontPath }
+
+            NeuroAgentTheme(themeMode, fontScale, fontPath) {
+                Surface(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    AppRoot()
+                }
             }
         }
     }
@@ -54,9 +72,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab(val route: String, val label: String) {
-    CHAT("chat", "Чат"), TERMINAL("terminal", "Терминал"), PUSH("push", "Пульт"),
-    SETTINGS("settings", "Настройки")
+private enum class Tab(val route: String, val labelRes: Int) {
+    CHAT("chat", R.string.tab_chat),
+    TERMINAL("terminal", R.string.tab_terminal),
+    PUSH("push", R.string.tab_push),
+    SETTINGS("settings", R.string.tab_settings),
 }
 
 @Composable
@@ -77,8 +97,8 @@ private fun AppRoot() {
                                 restoreState = true
                             }
                         },
-                        icon = { Text(tab.label.take(1)) },
-                        label = { Text(tab.label) },
+                        icon = { Text(stringResource(tab.labelRes).take(1)) },
+                        label = { Text(stringResource(tab.labelRes)) },
                     )
                 }
             }

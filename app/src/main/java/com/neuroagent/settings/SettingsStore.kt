@@ -30,6 +30,9 @@ sealed interface ProviderChoice {
     data object Local : ProviderChoice
 }
 
+/** Dark is the default: an agent console is used in low light more often than not. */
+enum class ThemeMode { DARK, LIGHT, SYSTEM }
+
 /**
  * Stores settings. API keys live in EncryptedSharedPreferences (AES256-GCM, Android Keystore).
  * Non-secret settings use the same encrypted file for simplicity.
@@ -37,6 +40,13 @@ sealed interface ProviderChoice {
 class SettingsStore(context: Context) {
 
     private val logDir = File(context.filesDir, "audit")
+    private val fontDir = File(context.filesDir, "fonts")
+
+    /**
+     * Language lives in plain SharedPreferences on purpose: it must be readable from
+     * attachBaseContext() before the Android Keystore-backed prefs are initialised.
+     */
+    private val uiPrefs = context.getSharedPreferences("neuroagent_ui", Context.MODE_PRIVATE)
 
     private val prefs: SharedPreferences = run {
         val masterKey = MasterKey.Builder(context.applicationContext)
@@ -110,6 +120,68 @@ class SettingsStore(context: Context) {
     var allowAccessibilityRead: Boolean
         get() = prefs.getBoolean("perm.a11y_read", false)
         set(value) { prefs.edit().putBoolean("perm.a11y_read", value).apply() }
+
+    /**
+     * Bumped whenever an appearance value changes. The activity re-reads the three
+     * appearance properties on each bump instead of subscribing to three separate flows.
+     */
+    val appearanceRevision = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** Appearance. Defaults: dark theme, 100 % text, system font, system language. */
+    var themeMode: ThemeMode
+        get() = when (prefs.getString("ui.theme", null)) {
+            "light" -> ThemeMode.LIGHT
+            "system" -> ThemeMode.SYSTEM
+            "dark" -> ThemeMode.DARK
+            else -> ThemeMode.DARK
+        }
+        set(value) {
+            prefs.edit().putString("ui.theme", value.name.lowercase()).apply()
+            appearanceRevision.value++
+        }
+
+    var fontScalePercent: Int
+        get() = prefs.getInt("ui.font_scale", 100).coerceIn(75, 200)
+        set(value) {
+            prefs.edit().putInt("ui.font_scale", value.coerceIn(75, 200)).apply()
+            appearanceRevision.value++
+        }
+
+    /** Absolute path of an imported user font, or "" for the system default. */
+    var fontPath: String
+        get() = prefs.getString("ui.font_path", "") ?: ""
+        set(value) {
+            prefs.edit().putString("ui.font_path", value).apply()
+            appearanceRevision.value++
+        }
+
+    /** Empty means "follow the system locale". */
+    var languageTag: String
+        get() = uiPrefs.getString("ui.language", "") ?: ""
+        set(value) {
+            uiPrefs.edit().putString("ui.language", value).apply()
+            appearanceRevision.value++
+        }
+
+    /**
+     * Copies a picked TTF/OTF into app storage. The original is often on a removable
+     * volume or a SAF document the process may lose access to; llama-style absolute
+     * paths also cannot address a content:// URI.
+     *
+     * @return the copied file, or null when the bytes are not a usable font.
+     */
+    fun importFont(displayName: String, bytes: ByteArray): File? {
+        // magic: 00010000 TrueType, OTTO CFF-flavoured OpenType, true/ttcf collections
+        val head = bytes.take(4).toByteArray()
+        val isTtf = head.size == 4 && head[0] == 0.toByte() && head[1] == 1.toByte() &&
+            head[2] == 0.toByte() && head[3] == 0.toByte()
+        val isOtf = bytes.size > 4 && String(bytes, 0, 4, Charsets.US_ASCII) == "OTTO"
+        if (!isTtf && !isOtf) return null
+        val safe = displayName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "font.ttf" }
+        fontDir.mkdirs()
+        val target = File(fontDir, safe)
+        return runCatching { target.writeBytes(bytes); target }.getOrNull()
+    }
 
     fun appendAuditLog(source: String, command: String, exitCode: Int) {
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())

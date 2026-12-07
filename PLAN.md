@@ -133,6 +133,30 @@
 
 Итог: **14/14 юнит-тестов**, `compileReleaseKotlin` и `assembleRelease` проходят.
 
+## 7b. Фаза 2 плана: интерфейс и постоянный чат
+
+Работы по фазе 2 (тёмное оформление по умолчанию, единая навигация, выбор языка/шрифта/размера с импортом TTF/OTF, вложения и изображения, ход выполнения шагов, повтор и отмена, восстановление чата после перезапуска, первый срез C2 — только история сообщений):
+
+| Файл | Изменение | Зачем |
+|---|---|---|
+| `chat/ConversationStore.kt` (новый) | Версионированный JSON-транскрипт (`version`, `messages`, `items`) с атомарной записью (tmp + rename) и устойчивостью к битому файлу | Чат переживает перезапуск процесса; фаза 3 мигрирует эти строки в Room, а класс останется читателем совместимости |
+| `ui/ChatViewModel.kt` | `restore()` в `init`; `scheduleSave()` с debounce 500 мс; `retry()`, `newChat()`; `UiItem.User` теперь несёт `imagePaths`; состояние `busy/step/totalSteps` | Восстановление, повтор, отмена и прогресс шагов агента |
+| `agent/AgentLoop.kt` | `AgentEvent.Step(index, total)` в начале каждого шага | UI показывает «Шаг n из m» |
+| `ai/Domain.kt` + `ai/OpenAiClient.kt` | `ChatMessage.imagePaths`; сообщение пользователя с изображениями кодируется как массив content-parts (text + image_url) | Вложения доходят до vision-провайдера; локальный GGUF их игнорирует |
+| `system/AttachmentStore.kt` (новый) | Импорт изображения через `ImageDecoder` (API 28+, с EXIF-поворотом) или `BitmapFactory` (26–27), масштабирование до 1024 px, JPEG 85 | Оригинальный `content://` URI волатилен; агенту нужен абсолютный путь |
+| `ui/Theme.kt` (новый) | `NeuroAgentTheme(mode, scale, fontPath)`: тёмная по умолчанию, `Density.fontScale` масштабирует весь текст, импортированный шрифт через `FontFamily(Font(file))` | Единая точка оформления; `appearanceRevision` триггерит рекомпозицию |
+| `settings/SettingsStore.kt` | `themeMode` (DARK по умолчанию), `fontScalePercent` (75–200), `fontPath`, `languageTag`, `appearanceRevision: MutableStateFlow`, `importFont()` с проверкой magic bytes | Настройки оформления и языка; язык в plain-пrefs, чтобы читаться до инициализации Keystore |
+| `settings/LocaleHelper.kt` (новый) | `wrap(Context)` оборачивает конфигурацию по языку | `attachBaseContext` применяет язык до создания Activity |
+| `MainActivity.kt` | `attachBaseContext(LocaleHelper.wrap(...))`; `NeuroAgentTheme(...)` с подпиской на `appearanceRevision`; вкладки через `stringResource` | Тема/язык/шрифт применяются к Activity |
+| `ui/ChatScreen.kt` | Заголовок «Новый чат» с подтверждением, прогресс шагов, лента вложений, кнопка «📎», «Повторить» на ошибке, все строки через `stringResource` | Полный интерфейс чата по фазе 2 |
+| `ui/SettingsScreen.kt` | Раздел «Оформление» (тема/размер/шрифт/язык), импорт шрифта, раздел «О приложении и лицензии», все строки через `stringResource` | Настройки оформления и локализация |
+| `ui/TerminalScreen.kt` | Строка-заглушка через `stringResource` | Локализация |
+| `res/values/strings.xml` + `res/values-en/strings.xml` | Полный набор строк RU + EN | Двуязычный интерфейс |
+| `res/xml/locales_config.xml` + `AndroidManifest.xml` | `android:localeConfig` | Системная интеграция per-app языка (Android 13+) |
+| `test/.../ConversationStoreTest.kt` (новый) | 7 тестов: round-trip сообщений с tool_calls и imagePaths, отсутствие файла, битый файл, версия из будущего, перезапись, очистка | Регрессия C2-среза и устойчивость к крашам |
+
+Итог фазы 2: **21/21 юнит-тест** (14 фазы 1 + 7 новых), `compileReleaseKotlin`, `compileReleaseUnitTestKotlin` и `packageRelease` проходят. Нативная сборка `libneuro_llama.so` упирается в кириллицу пути (§9a) — ограничение среды, не кода.
+
 ## 8. Проверки на сборку (последний проход)
 
 | Что | Результат |
