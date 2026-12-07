@@ -17,7 +17,8 @@
   - `shell_executor`: `sh -c` с stdout/stderr, таймаут 30 с, журнал команд;
   - `shizuku_controller`: команды с ADB-правами через Shizuku;
   - `file_read` / `file_write` / `file_list`: только внутри разрешённых папок (SAF);
-  - `memory_save` / `memory_search`: долговременная память, по умолчанию локальная.
+  - `memory_save` / `memory_search`: долговременная память, по умолчанию локальная;
+  - инструменты MCP-серверов (`mcp_<server>_<tool>`): подключаются в Настройках, выключены по умолчанию.
 - **UI (Jetpack Compose, Material 3):** чат с Markdown, подсветкой кода и Chain of Thought; терминал с ANSI-цветами и историей; настройки с ключами, выбором GGUF и переключателями разрешений.
 
 Все возможности, дающие доступ к устройству, **выключены по умолчанию** и включаются в Настройках → Разрешения. Чтение дерева экрана (`screen_reader`) — отдельный переключатель от действий на экране: дамп UI показывает содержимое чужих приложений, поэтому включается независимо.
@@ -33,6 +34,7 @@ app/src/main/java/com/neuroagent/
   system/    AccessibilityService, ShizukuManager
   settings/  EncryptedSharedPreferences, миграции схемы
   data/      Room: сообщения, задачи, шаги, память; репозитории
+  mcp/       Streamable-HTTP MCP-клиент, динамические инструменты
   ui/        чат, данные, терминал, настройки, Markdown
 app/src/main/cpp/   JNI-мост к llama.cpp + CMakeLists.txt
 third_party/llama.cpp  исходники llama.cpp (тег b11514, см. scripts/fetch_llama.sh)
