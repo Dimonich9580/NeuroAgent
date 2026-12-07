@@ -15,6 +15,7 @@ import com.neuroagent.ai.ToolSpec
 import com.neuroagent.settings.SettingsStore
 import com.neuroagent.system.NeuroAccessibilityService
 import com.neuroagent.system.ShizukuManager
+import com.neuroagent.system.awaitExit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -24,7 +25,6 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 private val argJson = Json { ignoreUnknownKeys = true }
 
@@ -37,16 +37,19 @@ internal fun JsonObject.int(key: String): Int? = this[key]?.jsonPrimitive?.intOr
 internal fun JsonObject.dbl(key: String): Double? = this[key]?.jsonPrimitive?.doubleOrNull
 
 /** ТЗ 3.2.1 — reads the UI tree through AccessibilityService. */
-class ScreenReaderTool : Tool {
+class ScreenReaderTool(private val settings: SettingsStore) : Tool {
     override val spec = ToolSpec(
         name = "screen_reader",
         description = "Возвращает дерево элементов текущего экрана (текст, описания, id, кликабельность, координаты). Вызывай перед действиями.",
         parametersSchemaJson = """{"type":"object","properties":{"max_nodes":{"type":"integer","description":"Максимум узлов, по умолчанию 300"}},"additionalProperties":false}""",
     )
 
-    override fun isEnabled() = NeuroAccessibilityService.instance != null
+    override fun isEnabled() = settings.allowAccessibilityRead && NeuroAccessibilityService.instance != null
 
     override suspend fun execute(argumentsJson: String): ToolResult {
+        if (!settings.allowAccessibilityRead) {
+            return ToolResult(false, "Чтение экрана запрещено в Настройках → Разрешения.")
+        }
         val service = NeuroAccessibilityService.instance
             ?: return ToolResult(false, "AccessibilityService не включён. Включите NeuroAgent в настройках специальных возможностей.")
         val max = parseArgs(argumentsJson).int("max_nodes")?.coerceIn(10, 1000) ?: 300
@@ -140,8 +143,10 @@ class ShellExecutorTool(private val settings: SettingsStore) : Tool {
                 val err = StringBuilder()
                 val tOut = Thread { process.inputStream.bufferedReader().useLines { lines -> lines.forEach { appendCapped(out, it) } } }
                 val tErr = Thread { process.errorStream.bufferedReader().useLines { lines -> lines.forEach { appendCapped(err, it) } } }
+                tOut.isDaemon = true; tErr.isDaemon = true
                 tOut.start(); tErr.start()
-                val finished = process.waitFor(30, TimeUnit.SECONDS)
+                // Cancellation-aware: Job.cancel() kills the child instead of blocking until the timeout.
+                val finished = process.awaitExit(TIMEOUT_MS)
                 if (!finished) process.destroyForcibly()
                 tOut.join(1000); tErr.join(1000)
                 val code = if (finished) runCatching { process.exitValue() }.getOrDefault(-1) else -1
@@ -149,7 +154,7 @@ class ShellExecutorTool(private val settings: SettingsStore) : Tool {
                     append("exit_code=").append(code).append('\n')
                     if (out.isNotEmpty()) append("stdout:\n").append(out).append('\n')
                     if (err.isNotEmpty()) append("stderr:\n").append(err).append('\n')
-                    if (!finished) append("(таймаут 30 с)\n")
+                    if (!finished) append("(таймаут ${TIMEOUT_MS / 1000} с)\n")
                 }
                 settings.appendAuditLog("shell", cmd, code)
                 ToolResult(finished && code == 0, body)
@@ -163,7 +168,10 @@ class ShellExecutorTool(private val settings: SettingsStore) : Tool {
         if (sb.length < MAX_OUTPUT) sb.append(line).append('\n')
     }
 
-    companion object { const val MAX_OUTPUT = 16_000 }
+    companion object {
+        const val MAX_OUTPUT = 16_000
+        const val TIMEOUT_MS = 30_000L
+    }
 }
 
 /** ТЗ 3.2.4 — привилегированные ADB-команды через Shizuku. */

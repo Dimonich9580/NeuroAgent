@@ -111,6 +111,7 @@ fun SettingsScreen() {
         Text("Разрешения", style = MaterialTheme.typography.titleMedium)
         PermissionSwitch("Shell-команды (терминал и агент)", s.allowShell) { s.allowShell = it }
         PermissionSwitch("Привилегированные команды (Shizuku)", s.allowShizuku) { s.allowShizuku = it }
+        PermissionSwitch("Чтение экрана (дерево UI)", s.allowAccessibilityRead) { s.allowAccessibilityRead = it }
         PermissionSwitch("Действия на экране (клики, ввод)", s.allowAccessibilityActions) { s.allowAccessibilityActions = it }
         Text(
             "Accessibility: " + if (NeuroAccessibilityService.instance != null) "включён" else "выключен",
@@ -180,9 +181,10 @@ private fun CloudSlotEditor(index: Int, initial: CloudSlot, onSave: (CloudSlot) 
 
 @Composable
 private fun PermissionSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    var value by remember { mutableStateOf(checked) }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, modifier = Modifier.weight(1f))
-        Switch(checked = value, onCheckedChange = { value = it; onChange(it) })
+        // Reads the state from the store on every recomposition; a local remember here
+        // would keep showing the old value after the gate is flipped elsewhere.
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

@@ -15,7 +15,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
-import java.util.concurrent.TimeUnit
 
 /**
  * Shizuku bridge (ТЗ 3.2.4). Commands run as the shell user (uid 2000) with ADB-level rights.
@@ -45,16 +44,18 @@ object ShizukuManager {
         val process = method.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
         try {
             coroutineScope {
-                // Drain stderr concurrently so a full pipe cannot block the child process.
+                // Both pipes drain concurrently so a full stdout cannot deadlock the child.
+                val stdoutJob = async { process.inputStream.bufferedReader().use { it.readText() } }
                 val stderrJob = async { process.errorStream.bufferedReader().use { it.readText() } }
-                val stdout = process.inputStream.bufferedReader().use { it.readText() }
-                val finished = process.waitFor(timeoutSec, TimeUnit.SECONDS)
+                // Cancellation-aware wait: Job.cancel() kills the child, which closes the pipes
+                // and unblocks both readers, so the scope can unwind without an orphan.
+                val finished = process.awaitExit(timeoutSec * 1000)
                 if (!finished) {
                     process.destroyForcibly()
-                    stderrJob.cancel()
-                    ExecResult(-1, stdout, "timeout after ${timeoutSec}s")
+                    stdoutJob.cancel(); stderrJob.cancel()
+                    ExecResult(-1, "", "timeout after ${timeoutSec}s")
                 } else {
-                    ExecResult(process.exitValue(), stdout, stderrJob.await())
+                    ExecResult(process.exitValue(), stdoutJob.await(), stderrJob.await())
                 }
             }
         } finally {

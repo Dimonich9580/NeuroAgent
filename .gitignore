@@ -41,3 +41,7 @@ state.lock
 
 # llama.cpp sources are fetched by scripts/fetch_llama.sh, never committed
 third_party/
+
+# transient build logs emitted by the orchestration scripts
+build.log
+build.pid

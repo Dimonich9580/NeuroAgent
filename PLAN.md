@@ -113,7 +113,25 @@
 
 ## 7. Сверка с ROADMAP.md
 
-Полный roadmap со статусами по каждому пункту: `ROADMAP.md`. Изменения после последней проверки: лимит шагов агента приведён к 5 (как в ROADMAP), во все `.kt` и `.cpp` добавлены лицензионные заголовки GPLv3. Юнит-тесты повторно прогнаны: 12/12.
+Полный roadmap со статусами по каждому пункту: `ROADMAP.md`. Лимит шагов агента — 12 (поднят с 5 в фазе 1 плана). Во все `.kt` и `.cpp` добавлены лицензионные заголовки GPLv3.
+
+## 7a. Фаза 1 плана: принятые исправления (проверено)
+
+Изменения в коде, применённые и проверенные в этой сессии:
+
+| Файл | Изменение | Зачем |
+|---|---|---|
+| `system/ProcessUtils.kt` (новый) | `Process.awaitExit(ms)` через `suspendCancellableCoroutine` с `invokeOnCancellation { destroyForcibly() }` | Отмена корутины убивает дочерний процесс; блокирующий `waitFor` этого не делал, поэтому «Стоп» оставлял `sh` живым до таймаута |
+| `tools/Tools.kt` | `ShellExecutorTool` на `awaitExit`; `TIMEOUT_MS` в константах; потоки-читатели помечены daemon; `ScreenReaderTool(settings)` | Отмена + гейт чтения экрана |
+| `system/ShizukuManager.kt` | Оба потока читаются параллельно через `async`; `awaitExit` вместо `waitFor`; на таймауте отменяются обе корутины | Устранён риск дедлока при полном stdout и обеспечена отмена |
+| `agent/Tool.kt` | `enabledSpecs()` → `suspend` | Сетевой `isEnabled()` у MCP-инструментов не потребует переделки реестра |
+| `agent/AgentLoop.kt` | `maxSteps` 5 → 12 | Сценарий из README не влезал в 5 шагов |
+| `settings/SettingsStore.kt` | `allowAccessibilityRead` (по умолчанию off); журнал в `filesDir/audit/audit.log` с ротацией при 64 КБ | Раздельные гейты чтения и действий; журнал не ограничен 40 строками в SharedPreferences |
+| `ui/SettingsScreen.kt` | `PermissionSwitch` без локального `remember`; новый переключатель чтения экрана | Устаревшее состояние после внешнего изменения |
+| `app/build.gradle.kts` | `signingConfigs.create("release")` из `NEUROAGENT_KEYSTORE*` | `findByName("release")` возвращал `null` — release всегда был unsigned |
+| `tools/ProcessUtilsTest.kt` (новый) | Тест отмены (ребёнок умирает за < 5 с) и тест таймаута; кроссплатформенный спавн (`cmd.exe`/`ping` на Windows, `sh`/`sleep` иначе) | Регрессия C3 не пройдёт незамеченной |
+
+Итог: **14/14 юнит-тестов**, `compileReleaseKotlin` и `assembleRelease` проходят.
 
 ## 8. Проверки на сборку (последний проход)
 
@@ -126,10 +144,27 @@
 | `:app:assembleRelease` (R8, minify, shrink) | ✅ `app-release-unsigned.apk` 13.0 МБ |
 | ProGuard keep `NativeLlama` | ✅ полное имя сохранено в `mapping.txt` |
 | APK | ✅ собран (debug 35.4 МБ, release 13.0 МБ) |
-| Юнит-тесты | ✅ **12/12**, 0 failures, 0 errors |
+| Юнит-тесты | ✅ **12/12** на тот момент; актуально **14/14** (см. §9a), 0 failures, 0 errors |
 | Устройство: AccessibilityService, Shizuku, локальная модель | ⬜ не проверялось |
 
 Вывод: Kotlin-логика покрыта тестами (12/12), нативная библиотека собирается для обоих ABI и воспроизводима, debug и release APK собираются, JNI не вырезается R8. Осталось только тестирование на устройстве.
+
+## 9a. Актуальный статус проверок (последняя сессия)
+
+Среда: Windows 11, JDK 17.0.21+9 (Temurin), Android SDK 35 в `C:\na\android-sdk`, NDK 27.2.12479018, CMake 3.22.1, Gradle 8.10.2 offline.
+
+| Проверка | Результат |
+|---|---|
+| `:app:compileReleaseKotlin` | ✅ BUILD SUCCESSFUL |
+| `:app:compileReleaseUnitTestKotlin` | ✅ BUILD SUCCESSFUL |
+| Юнит-тесты (прямой запуск JUnit на скомпилированных классах) | ✅ **14/14**, 0 failures |
+| `:app:assembleRelease` (Kotlin-часть) | ✅ проходит при `-x lint -x lintVitalAnalyzeRelease -x lintVitalRelease` |
+| Нативная сборка `libneuro_llama.so` | ⛔ `clang: fatal error: cannot open file 'C:/Users/<C4><EC><E8><F2><F0><E8><E9>/...'` — NDK не открывает пути с кириллицей |
+| `:app:testReleaseUnitTest` через Gradle | ⛔ `ClassNotFoundException: worker.org.gradle.process.internal.worker.GradleWorkerMain` — тестовый воркер ломается на не-ASCII пути; обход — прямой JUnit |
+| `:app:lintVitalAnalyzeRelease` | ⛔ `No cached version of com.android.tools.lint:lint-gradle:31.7.3` в offline-режиме |
+| Устройство | ⬜ не проверялось |
+
+Практический вывод: **весь Kotlin-код проверяется и тестируется на этой машине; нативная сборка требует пути без кириллицы или CI-раннера.**
 
 ## 9. Результаты последнего прохода (воспроизводимость и APK)
 

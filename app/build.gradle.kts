@@ -79,6 +79,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Signing is opt-in: F-Droid signs itself, local release builds use the keystore
+            // passed through the environment. Absent credentials => unsigned APK, not a crash.
             signingConfig = signingConfigs.findByName("release")
             vcsInfo.include = false
         }

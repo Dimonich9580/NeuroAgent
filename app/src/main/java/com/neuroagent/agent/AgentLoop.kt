@@ -34,7 +34,7 @@ sealed interface AgentEvent {
 class AgentLoop(
     private val llm: LlmClient,
     private val tools: ToolRegistry,
-    private val maxSteps: Int = 5,
+    private val maxSteps: Int = 12,
 ) {
     /**
      * @param history conversation so far, including the new user message and system prompt.

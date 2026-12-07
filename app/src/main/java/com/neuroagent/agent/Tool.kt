@@ -27,7 +27,7 @@ class ToolRegistry(tools: List<Tool>) {
     private val byName = tools.associateBy { it.spec.name }
 
     /** Specs of enabled tools only: disabled tools are hidden from the model. */
-    fun enabledSpecs(): List<ToolSpec> = byName.values.filter { it.isEnabled() }.map { it.spec }
+    suspend fun enabledSpecs(): List<ToolSpec> = byName.values.filter { it.isEnabled() }.map { it.spec }
 
     fun find(name: String): Tool? = byName[name]?.takeIf { it.isEnabled() }
 }
