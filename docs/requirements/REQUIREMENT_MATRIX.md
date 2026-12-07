@@ -14,8 +14,8 @@ Status legend: **DONE** / **PENDING** / **BLOCKED**.
 | R-CI-01 | Build succeeds without signing secrets (unsigned fallback) | DONE | `hasReleaseSigning` false → `signingConfig` resolves `null` |
 | R-FDROID-01 | F-Droid can build without a private key | DONE | same fallback as R-CI-01 |
 | R-SECRET-01 | Signing material never committed | DONE | `keystore.properties`, `*.jks`, `*.keystore` in `.gitignore`; `check-ignore` = true |
-| R-TERMUX-01 | Termux workflow port (install → tunnel → agent start → live log → manual actions → stop) | PENDING | Stage C |
-| R-RUNCMD-01 | `RUN_COMMAND` intent integration (`com.termux.permission.RUN_COMMAND`, `allow-external-apps=true`) | PENDING | Stage C |
+| R-TERMUX-01 | Termux workflow port (install → tunnel → agent start → live log → manual actions → stop) | DONE | `TermuxPushScreen` + `termux/push-screen.sh`; runtime check in Stage D |
+| R-RUNCMD-01 | `RUN_COMMAND` intent integration (`com.termux.permission.RUN_COMMAND`, `allow-external-apps=true`) | DONE | `TermuxBridge`, manifest permission + `<queries>`, aapt confirms permission |
 | R-ONBOX-01 | OneBox upstream source | BLOCKED | `blocked — no upstream`: 0 occurrences in tree |
 | R-UPD-01 | Device update test: previous signed build → new signed build | PENDING | Stage D |
 | R-KEYBACKUP-01 | Keystore backup and restore procedure | PENDING | Stage F |

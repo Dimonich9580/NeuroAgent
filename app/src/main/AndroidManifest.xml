@@ -5,9 +5,12 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Shizuku: required to call the Shizuku binder from the app -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <!-- Termux: RUN_COMMAND service permission, granted by Termux itself -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
 
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="com.termux" />
     </queries>
 
     <application

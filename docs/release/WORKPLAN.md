@@ -76,3 +76,18 @@ Build: `gradlew :app:assembleRelease` → `BUILD SUCCESSFUL in 7m 52s`.
 Result: **MATCH** — signer certificate equals keystore `neuroagent` certificate and the
 previously registered fingerprint `7e69417b…b67b9f6`.
 
+## 6. Stage C evidence
+
+Termux push panel + RUN_COMMAND bridge.
+
+| Item | Value |
+|------|-------|
+| New sources | `app/src/main/java/com/neuroagent/termux/TermuxBridge.kt`, `app/src/main/java/com/neuroagent/ui/TermuxPushScreen.kt`, `termux/push-screen.sh` |
+| Manifest | `com.termux.permission.RUN_COMMAND` + `<queries><package com.termux/></queries>` |
+| Navigation | new `push` tab ("Пульт") between Терминал and Настройки |
+| Build | `BUILD SUCCESSFUL in 10m 7s` |
+| APK size | 13 626 620 B |
+| APK SHA-256 | `0ef356a9474fb7c8b5a046f1d5d260090b1997effa8244c706c62f86a6365408` |
+| apksigner | `Verifies`; signer cert `7e69417b…b67b9f6` (MATCH) |
+| aapt | `uses-permission: name='com.termux.permission.RUN_COMMAND'` present |
+

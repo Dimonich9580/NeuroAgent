@@ -33,6 +33,7 @@ import androidx.navigation.compose.rememberNavController
 import com.neuroagent.ui.ChatScreen
 import com.neuroagent.ui.SettingsScreen
 import com.neuroagent.ui.TerminalScreen
+import com.neuroagent.ui.TermuxPushScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,7 +55,8 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab(val route: String, val label: String) {
-    CHAT("chat", "Чат"), TERMINAL("terminal", "Терминал"), SETTINGS("settings", "Настройки")
+    CHAT("chat", "Чат"), TERMINAL("terminal", "Терминал"), PUSH("push", "Пульт"),
+    SETTINGS("settings", "Настройки")
 }
 
 @Composable
@@ -85,6 +87,7 @@ private fun AppRoot() {
         NavHost(nav, startDestination = Tab.CHAT.route, modifier = Modifier.padding(padding)) {
             composable(Tab.CHAT.route) { ChatScreen() }
             composable(Tab.TERMINAL.route) { TerminalScreen() }
+            composable(Tab.PUSH.route) { TermuxPushScreen() }
             composable(Tab.SETTINGS.route) { SettingsScreen() }
         }
     }
