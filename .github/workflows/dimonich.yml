@@ -64,6 +64,7 @@ jobs:
           bash -n scripts/termux-smoke.sh
           bash -n termux/install.sh
           bash -n termux/tunnel.sh
+          bash -n termux/push-screen.sh
       - name: eol guard (файлы не должны содержать CRLF)
         run: |
           # Рабочее дерево Windows с core.autocrlf=true даёт CRLF, и bash на
