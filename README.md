@@ -104,3 +104,33 @@ MLOps-оркестратор (retrain / rollback / scale / canary) с класт
 - PR: [#3 `dimonich` → `main`](https://github.com/Dimonich9580/NeuroAgent/pull/3) — влит
 - Статус: проверено в CI и на kind; шаги `cluster-checks.sh` 2 и 4
   (KFP, Redis, KServe) требуют реального кластера — см. `Dimonich/README.md`
+
+### Интеграция с Kai 9000 (оболочка)
+
+Kai 9000 (`SimonSchubert/Kai`, Apache-2.0) может быть оболочкой и операторским
+чатом для Dimonich. Интеграция идёт через отдельный процесс — Streamable-HTTP
+MCP-сервер `dimonich_mcp/`, который отдаёт детерминированные инструменты
+оркестратора. GPL-код Dimonich не копируется в Kai, лицензии не смешиваются;
+`DimonichAgent._decide()` остаётся единственным источником решений, LLM в нём
+не участвует.
+
+```bash
+# из корня репозитория (в Termux / песочнице Kai / на хосте)
+bash termux/mcp-server.sh                # старт в фоне + проверка /health
+# или: python -m dimonich_mcp.server --host 127.0.0.1 --port 8765
+```
+
+Затем в Kai: **Настройки → Инструменты → MCP-серверы → Добавить**
+(`http://127.0.0.1:8765/mcp`).
+
+- Подробности и таблица инструментов: [`dimonich_mcp/README.md`](dimonich_mcp/README.md)
+- Скилл для чата Kai: [`skills/dimonich/SKILL.md`](skills/dimonich/SKILL.md)
+- Транспорт: Streamable HTTP с сессиями — `initialize` возвращает
+  `Mcp-Session-Id`, неизвестная сессия даёт `404`, `DELETE /mcp` её
+  закрывает; клиент без заголовка работает в stateless-режиме, batch
+  (массив JSON-RPC) поддерживается.
+- По умолчанию `dry_run`: статус, метрики и решение доступны, запись в Redis
+  Stream отключена. Боевой режим: `DIMONICH_MCP_ENABLE_ENQUEUE=1`,
+  `DIMONICH_REDIS_URL` и `bash termux/tunnel.sh user@cluster-host`.
+- Проверка без кластера: `python -m dimonich_mcp.smoke`,
+  `python -m dimonich_mcp.smoke_decide` и `python -m dimonich_mcp.smoke_http`

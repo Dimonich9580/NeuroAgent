@@ -1,0 +1,224 @@
+"""HTTP-смоук MCP-моста: поднимает сервер на эфемерном порту и проходит
+ровно тот путь, которым ходит Kai (McpClient.kt): initialize → tools/list →
+tools/call, плюс сессионный режим (Mcp-Session-Id), batch и DELETE.
+Проверяет, что JSON-RPC контракт держится по HTTP, а не только
+на уровне handle_rpc().
+
+Запуск из корня репозитория:
+    python -m dimonich_mcp.smoke_http
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from dimonich_mcp.server import PROTOCOL_VERSION, DimonichBridge, make_handler
+
+TIMEOUT = 10.0
+
+
+def _post_session(
+    url: str, payload: Any, session_id: str | None = None
+) -> tuple[int, Any, str | None]:
+    """POST с поддержкой Mcp-Session-Id; возвращает (status, body, session_id)."""
+    body = json.dumps(payload).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+    }
+    if session_id is not None:
+        headers["Mcp-Session-Id"] = session_id
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            raw = resp.read()
+            return (
+                resp.status,
+                (json.loads(raw) if raw else None),
+                resp.headers.get("Mcp-Session-Id"),
+            )
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        return (
+            exc.code,
+            (json.loads(raw) if raw else None),
+            exc.headers.get("Mcp-Session-Id"),
+        )
+
+
+def _delete(url: str, session_id: str) -> tuple[int, Any]:
+    req = urllib.request.Request(
+        url, headers={"Mcp-Session-Id": session_id}, method="DELETE"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            raw = resp.read()
+            return resp.status, (json.loads(raw) if raw else None)
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        return exc.code, (json.loads(raw) if raw else None)
+
+
+def _get(url: str) -> tuple[int, Any]:
+    with urllib.request.urlopen(url, timeout=TIMEOUT) as resp:
+        raw = resp.read()
+        return resp.status, (json.loads(raw) if raw else None)
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        state = Path(tmp) / "state.json"
+        bridge = DimonichBridge(enable_enqueue=False, state_path=state)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(bridge))
+        port = server.server_address[1]
+        base = f"http://127.0.0.1:{port}"
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            status, health = _get(f"{base}/health")
+            assert status == 200, status
+            assert health["status"] == "ok", health
+            print("health:", health["status"])
+
+            status, init, sid = _post_session(
+                f"{base}/mcp",
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": PROTOCOL_VERSION,
+                        "capabilities": {},
+                        "clientInfo": {"name": "Kai 9000", "version": "1.0"},
+                    },
+                },
+            )
+            assert status == 200, status
+            assert init["result"]["protocolVersion"] == PROTOCOL_VERSION, init
+            assert sid, "initialize must return Mcp-Session-Id"
+            print("initialize:", init["result"]["protocolVersion"], "session:", sid[:8] + "…")
+
+            status, note, _ = _post_session(
+                f"{base}/mcp",
+                {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                session_id=sid,
+            )
+            assert status == 202, status
+            assert note is None, note
+            print("notifications/initialized: 202")
+
+            status, listed, _ = _post_session(
+                f"{base}/mcp",
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                session_id=sid,
+            )
+            assert status == 200, status
+            names = [t["name"] for t in listed["result"]["tools"]]
+            assert len(names) == 5, names
+            print("tools:", ", ".join(names))
+
+            status, called, _ = _post_session(
+                f"{base}/mcp",
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {"name": "dimonich_status", "arguments": {}},
+                },
+                session_id=sid,
+            )
+            assert status == 200, status
+            result = called["result"]
+            assert result["isError"] is False, result
+            data = json.loads(result["content"][0]["text"])
+            assert data["dry_run"] is True, data
+            assert data["enqueue_enabled"] is False, data
+            print("dimonich_status: dry_run=True enqueue=False")
+
+            status, refused, _ = _post_session(
+                f"{base}/mcp",
+                {
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "dimonich_enqueue_action",
+                        "arguments": {"action_type": "retrain"},
+                    },
+                },
+                session_id=sid,
+            )
+            assert status == 200, status
+            payload = json.loads(refused["result"]["content"][0]["text"])
+            assert payload["ok"] is False, payload
+            assert "enqueue disabled" in payload["error"], payload
+            print("enqueue refused in dry-run: ok")
+
+            status, unknown, _ = _post_session(
+                f"{base}/mcp",
+                {"jsonrpc": "2.0", "id": 5, "method": "nope"},
+                session_id=sid,
+            )
+            assert status == 200, status
+            assert unknown["error"]["code"] == -32601, unknown
+            print("unknown method: -32601")
+
+            # Batch: массив сообщений в одном POST (JSON-RPC 2.0 batch).
+            status, batch, _ = _post_session(
+                f"{base}/mcp",
+                [
+                    {"jsonrpc": "2.0", "id": 6, "method": "tools/list"},
+                    {"jsonrpc": "2.0", "id": 7, "method": "ping"},
+                ],
+                session_id=sid,
+            )
+            assert status == 200, status
+            assert isinstance(batch, list) and len(batch) == 2, batch
+            assert batch[0]["id"] == 6 and "tools" in batch[0]["result"], batch[0]
+            assert batch[1]["result"] == {}, batch[1]
+            print("batch: 2 responses")
+
+            # Неизвестная сессия отклоняется (404), как требует спецификация.
+            status, _, _ = _post_session(
+                f"{base}/mcp",
+                {"jsonrpc": "2.0", "id": 8, "method": "ping"},
+                session_id="deadbeefdeadbeefdeadbeefdeadbeef",
+            )
+            assert status == 404, status
+            print("unknown session: 404")
+
+            # Явное завершение сессии (DELETE), затем повторный запрос — 404.
+            status, closed = _delete(f"{base}/mcp", sid)
+            assert status == 200, (status, closed)
+            status, _, _ = _post_session(
+                f"{base}/mcp",
+                {"jsonrpc": "2.0", "id": 9, "method": "ping"},
+                session_id=sid,
+            )
+            assert status == 404, status
+            print("session DELETE: 200, then 404")
+
+            # Stateless-клиент (без Mcp-Session-Id) продолжает работать.
+            status, ping, _ = _post_session(
+                f"{base}/mcp", {"jsonrpc": "2.0", "id": 10, "method": "ping"}
+            )
+            assert status == 200 and ping["result"] == {}, (status, ping)
+            print("stateless ping: 200")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+    print("DIMONICH MCP HTTP SMOKE OK")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

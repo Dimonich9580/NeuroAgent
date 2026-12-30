@@ -26,7 +26,14 @@ cat <<'MSG'
 Дальше:
   1) туннель:   bash termux/tunnel.sh user@cluster-host
   2) агент:     tmux new -s dimonich -c ~/NeuroAgent 'python -m Dimonich.termux_entry'
+  3) мост Kai:  bash termux/mcp-server.sh
 
 Файл метрик ~/.dimonich/metrics.json читается, если существует.
 Иначе источник — Prometheus на 127.0.0.1:9090 (через туннель).
+
+MCP-мост для оболочки Kai 9000 (шаг 3) слушает http://127.0.0.1:8765/mcp
+и по умолчанию работает в dry_run. Боевой режим:
+  DIMONICH_MCP_ENABLE_ENQUEUE=1 DIMONICH_REDIS_URL=redis://127.0.0.1:6379/0 \
+    bash termux/mcp-server.sh
+Подробности: dimonich_mcp/README.md
 MSG

@@ -11,6 +11,7 @@ on:
       - 'apk/**'
       - 'termux/**'
       - 'scripts/**'
+      - 'dimonich_mcp/**'
       - 'smoke.py'
       - 'cluster-checks.sh'
       - 'k8s-*.yaml'
@@ -23,6 +24,7 @@ on:
       - 'apk/**'
       - 'termux/**'
       - 'scripts/**'
+      - 'dimonich_mcp/**'
       - 'smoke.py'
       - 'cluster-checks.sh'
       - 'k8s-*.yaml'
@@ -48,9 +50,17 @@ jobs:
             Dimonich/config.py Dimonich/core.py Dimonich/queue.py \
             Dimonich/termux_entry.py Dimonich/__init__.py \
             cluster/handler.py cluster/worker_entry.py cluster/__init__.py \
+            dimonich_mcp/server.py dimonich_mcp/__init__.py \
+            dimonich_mcp/smoke.py dimonich_mcp/smoke_decide.py \
+            dimonich_mcp/smoke_http.py \
             smoke.py
       - name: smoke
         run: python smoke.py
+      - name: mcp smoke
+        run: |
+          python -m dimonich_mcp.smoke
+          python -m dimonich_mcp.smoke_decide
+          python -m dimonich_mcp.smoke_http
 
   shell-yaml:
     name: bash -n + yaml
@@ -65,6 +75,7 @@ jobs:
           bash -n termux/install.sh
           bash -n termux/tunnel.sh
           bash -n termux/push-screen.sh
+          bash -n termux/mcp-server.sh
       - name: eol guard (файлы не должны содержать CRLF)
         run: |
           # Рабочее дерево Windows с core.autocrlf=true даёт CRLF, и bash на

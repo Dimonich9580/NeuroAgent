@@ -29,7 +29,9 @@ DimonichAgent.run_cycle()  ──►  dimonich:actions  ──►  StreamActionQ
 | `cluster/worker_entry.py` | вход исполнителя: очередь + handler + graceful stop |
 | `smoke.py` | смоук-прогон без Redis и кластера (фейки) |
 | `apk/` | Kivy-пульт, `buildozer.spec`, foreground-сервис |
-| `termux/` | `install.sh`, `tunnel.sh` |
+| `termux/` | `install.sh`, `tunnel.sh`, `mcp-server.sh` |
+| `dimonich_mcp/` | Streamable-HTTP MCP-мост для оболочки Kai 9000 |
+| `skills/dimonich/SKILL.md` | скилл операторского чата Kai |
 | `cluster-checks.sh` | 4 проверки кластера перед включением воркера |
 | `k8s-cluster-worker.yaml` | SA/RBAC/Deployment исполнителя |
 | `k8s-networkpolicy.yaml` | egress-only политика (Redis, KFP, K8s API, DNS) |
@@ -65,6 +67,26 @@ cd apk && buildozer android debug
 ```
 
 Сборка на Linux-хосте: JDK 17, Android SDK/NDK (buildozer качает сам), ~15 GB.
+
+### Оболочка Kai 9000 (MCP-мост)
+
+Kai (`SimonSchubert/Kai`, Apache-2.0) подключается к Dimonich как к
+внешнему Streamable-HTTP MCP-серверу — отдельным процессом, без смешивания
+GPL- и Apache-кода. `_decide()` остаётся единственным источником решений.
+
+```bash
+bash termux/mcp-server.sh                        # старт в фоне, /health
+# в Kai: Настройки → Инструменты → MCP-серверы → Добавить
+#   имя: dimonich, URL: http://127.0.0.1:8765/mcp, заголовки: пусто
+```
+
+По умолчанию `dry_run=True` и очередь отключена; для боевой отправки:
+`DIMONICH_MCP_ENABLE_ENQUEUE=1 DIMONICH_REDIS_URL=redis://127.0.0.1:6379/0
+bash termux/mcp-server.sh` (нужен поднятый `termux/tunnel.sh`).
+Сервер отдаёт `Mcp-Session-Id` на `initialize`, проверяет его в последующих
+запросах (`404` на неизвестную сессию), поддерживает `DELETE /mcp`, batch и
+stateless-режим без заголовка. Подробности —
+[dimonich_mcp/README.md](../dimonich_mcp/README.md).
 
 ## Образ воркера
 
