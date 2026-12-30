@@ -259,8 +259,8 @@ Kai 9000 подключает только удалённые MCP-серверы
 | Файл | Изменение | Зачем |
 |---|---|---|
 | `dimonich_mcp/server.py` | `ThreadingHTTPServer`, JSON-RPC 2.0: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`; batch, `DELETE` сессии, `GET /health`; `SessionStore` с TTL 3600 с | Сервер, который видит Kai; 404 на неизвестную сессию, `-32601` на неизвестный метод |
-| `dimonich_mcp/server.py` | `DimonichBridge` с выделенным event loop-потоком (`call_sync`/`close_sync`) | `httpx.AsyncClient` и redis-клиент привязаны к loop: `asyncio.run()` на каждый запрос падал с `Event loop is closed` на втором вызове |
-| `dimonich_mcp/smoke.py` | In-process смоук + регрессия на переиспользование loop с настоящим `HttpMetricsSource` и заглушкой PromQL | Ловит именно тот баг, который не видят смоуки на `FileMetricsSource` |
+| `dimonich_mcp/server.py` | `DimonichBridge` с выделенным event loop-потоком (`call_sync`/`close_sync`); сериализация вызовов `asyncio.Lock` | `httpx.AsyncClient` и redis-клиент привязаны к loop: `asyncio.run()` на каждый запрос падал с `Event loop is closed` на втором вызове. `threading.Lock`, взятый внутри корутины на время `await`, блокировал сам loop-поток при втором конкурентном запросе — дедлок |
+| `dimonich_mcp/smoke.py` | In-process смоук + регрессии на переиспользование loop с настоящим `HttpMetricsSource` и заглушкой PromQL, а также на два параллельных `tools/call` при медленном источнике | Ловит баги, которые не видят смоуки на `FileMetricsSource`: `Event loop is closed` и дедлок на замке |
 | `dimonich_mcp/smoke_decide.py` | `metrics`/`decide`/`run_cycle` на файле метрик | Детерминированное решение проверяется без сети и Redis |
 | `dimonich_mcp/smoke_http.py` | Полный путь Kai по HTTP на эфемерном порту: initialize → tools/list → tools/call, batch, 404, DELETE, stateless | Контракт держится на транспортном уровне, а не только в `handle_rpc()` |
 | `termux/mcp-server.sh` | `start\|foreground\|status\|stop`, pid-файл `~/.dimonich/mcp.pid`, лог `~/.dimonich/mcp.log`, health-check | Запуск и остановка моста на Termux без ручного nohup |
@@ -278,6 +278,12 @@ LLM в контуре `_decide` не участвует — решения ос�
 Итог: `python -m dimonich_mcp.smoke`, `smoke_decide`, `smoke_http` проходят;
 `py_compile` всех модулей и `bash -n` всех shell-скриптов — чисто. CI-job
 `dimonich` расширен этими шагами и триггерами на `dimonich_mcp/**`.
+
+**Публикация.** Ветка `feat/kai-mcp-bridge`, PR #7
+(https://github.com/Dimonich9580/NeuroAgent/pull/7). В ходе ревью найдены и
+исправлены два скрытых дефекта рантайма: `Event loop is closed` (выделенный
+loop-поток) и дедлок `threading.Lock` внутри корутины (заменён на `asyncio.Lock`);
+на оба добавлены регрессии в `smoke.py`.
 
 **Живой запуск (отдельный процесс, `--port 8799`, Windows).** `GET /health` → 200
 `{"status":"ok","server":"dimonich-mcp"}`; `initialize` → 200 с `Mcp-Session-Id`;
