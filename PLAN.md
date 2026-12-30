@@ -247,6 +247,39 @@ MCP-клиент реализован поверх протокола Streamable
 `compileReleaseKotlin` и `compileReleaseUnitTestKotlin` проходят. Полная сборка APK
 для этой фазы не повторялась (пересобран только Kotlin; нативная часть описана в §9).
 
+## 7f. Интеграция с оболочкой Kai 9000: MCP-мост Dimonich
+
+Kai 9000 подключает только удалённые MCP-серверы по Streamable HTTP
+(`composeApp/.../mcp/McpClient.kt`): POST JSON-RPC на один URL,
+`Accept: application/json, text/event-stream`, опциональный `Mcp-Session-Id`,
+ответ — обычный JSON или SSE. `dimonich_mcp/` реализует ровно этот контракт
+на стандартной библиотеке Python, без новых зависимостей поверх уже
+используемых Dimonich (`httpx`, `pydantic-settings`, `redis`).
+
+| Файл | Изменение | Зачем |
+|---|---|---|
+| `dimonich_mcp/server.py` | `ThreadingHTTPServer`, JSON-RPC 2.0: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`; batch, `DELETE` сессии, `GET /health`; `SessionStore` с TTL 3600 с | Сервер, который видит Kai; 404 на неизвестную сессию, `-32601` на неизвестный метод |
+| `dimonich_mcp/server.py` | `DimonichBridge` с выделенным event loop-потоком (`call_sync`/`close_sync`) | `httpx.AsyncClient` и redis-клиент привязаны к loop: `asyncio.run()` на каждый запрос падал с `Event loop is closed` на втором вызове |
+| `dimonich_mcp/smoke.py` | In-process смоук + регрессия на переиспользование loop с настоящим `HttpMetricsSource` и заглушкой PromQL | Ловит именно тот баг, который не видят смоуки на `FileMetricsSource` |
+| `dimonich_mcp/smoke_decide.py` | `metrics`/`decide`/`run_cycle` на файле метрик | Детерминированное решение проверяется без сети и Redis |
+| `dimonich_mcp/smoke_http.py` | Полный путь Kai по HTTP на эфемерном порту: initialize → tools/list → tools/call, batch, 404, DELETE, stateless | Контракт держится на транспортном уровне, а не только в `handle_rpc()` |
+| `termux/mcp-server.sh` | `start\|foreground\|status\|stop`, pid-файл `~/.dimonich/mcp.pid`, лог `~/.dimonich/mcp.log`, health-check | Запуск и остановка моста на Termux без ручного nohup |
+| `skills/dimonich/SKILL.md` | Навык Kai с описанием инструментов и командой запуска | Оболочка знает, зачем ей мост |
+
+**Режимы.** По умолчанию мост слушает только loopback (`127.0.0.1:8765`) и работает
+в `dry_run`: решения и метрики считаются, запись в Redis Stream отключена.
+Реальная отправка действий включается `DIMONICH_MCP_ENABLE_ENQUEUE=1` вместе с
+`DIMONICH_REDIS_URL` и поднятым SSH-туннелем (`bash termux/tunnel.sh`).
+LLM в контуре `_decide` не участвует — решения остаются детерминированными.
+
+**Инструменты:** `dimonich_status`, `dimonich_metrics`, `dimonich_decide`,
+`dimonich_run_cycle`, `dimonich_enqueue_action`.
+
+Итог: `python -m dimonich_mcp.smoke`, `smoke_decide`, `smoke_http` проходят;
+`py_compile` всех модулей и `bash -n` всех shell-скриптов — чисто. CI-job
+`dimonich` расширен этими шагами и триггерами на `dimonich_mcp/**`.
+Живой запуск на устройстве с Kai не выполнялся — устройства нет.
+
 ## 8. Проверки на сборку (последний проход)
 
 | Что | Результат |
