@@ -278,7 +278,16 @@ LLM в контуре `_decide` не участвует — решения ос�
 Итог: `python -m dimonich_mcp.smoke`, `smoke_decide`, `smoke_http` проходят;
 `py_compile` всех модулей и `bash -n` всех shell-скриптов — чисто. CI-job
 `dimonich` расширен этими шагами и триггерами на `dimonich_mcp/**`.
-Живой запуск на устройстве с Kai не выполнялся — устройства нет.
+
+**Живой запуск (отдельный процесс, `--port 8799`, Windows).** `GET /health` → 200
+`{"status":"ok","server":"dimonich-mcp"}`; `initialize` → 200 с `Mcp-Session-Id`;
+три подряд `tools/call` `dimonich_metrics` с этим sid → 200 (ошибка `Event loop
+is closed` не воспроизводится). В среде без `~/.dimonich/metrics.json` и без
+Prometheus на `127.0.0.1:9090` инструмент честно возвращает `isError: true`
+с текстом `Dimonich error: All connection attempts failed` — это ожидаемое
+поведение, а не отказ сервера. Клиент Kai на устройстве не проверялся — устройства нет.
+Примечание: в PowerShell `$r.Headers['Mcp-Session-Id']` — массив строк, его надо
+раскрывать (`@(...)[0]`), иначе сервер получит мусорный sid и ответит 404.
 
 ## 8. Проверки на сборку (последний проход)
 

@@ -215,6 +215,7 @@ def main() -> int:
             server.shutdown()
             server.server_close()
             thread.join(timeout=5)
+            bridge.close_sync()
 
     print("DIMONICH MCP HTTP SMOKE OK")
     return 0
