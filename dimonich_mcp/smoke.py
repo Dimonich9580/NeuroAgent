@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -15,11 +16,14 @@ class _PromStub(BaseHTTPRequestHandler):
     """Минимальная заглушка PromQL API для HttpMetricsSource."""
 
     protocol_version = "HTTP/1.1"
+    delay_seconds = 0.0
 
     def log_message(self, *args) -> None:  # noqa: D401 - тихий лог
         return
 
     def do_GET(self) -> None:  # noqa: N802
+        if self.delay_seconds:
+            time.sleep(self.delay_seconds)
         body = json.dumps(
             {"status": "success", "data": {"result": [{"value": [0, "0.5"]}]}}
         ).encode("utf-8")
@@ -28,6 +32,53 @@ class _PromStub(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+
+def _check_concurrent_calls(bridge: DimonichBridge) -> None:
+    """Регрессия: ожидание под замком не должно блокировать loop-поток.
+
+    С threading.Lock корутина, взявшая замок и ушедшая в await (запрос
+    метрик), держит его; второй запрос в том же loop-потоке блокируется на
+    acquire и не даёт loop-потоку дообслужить ответ первого — дедлок.
+    С asyncio.Lock второй запрос корректно ждёт и оба завершаются.
+    """
+
+    class _SlowPromStub(_PromStub):
+        delay_seconds = 0.5
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _SlowPromStub)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    results: list[dict] = []
+    errors: list[BaseException] = []
+
+    def _worker(tool_name: str) -> None:
+        try:
+            results.append(bridge.call_sync(tool_name, {}))
+        except BaseException as exc:  # noqa: BLE001 - фиксируем в ассерт
+            errors.append(exc)
+
+    try:
+        from Dimonich.termux_entry import HttpMetricsSource
+
+        bridge._source = HttpMetricsSource(f"http://127.0.0.1:{port}")
+        bridge._agent = None
+
+        workers = [
+            threading.Thread(target=_worker, args=("dimonich_metrics",), daemon=True),
+            threading.Thread(target=_worker, args=("dimonich_status",), daemon=True),
+        ]
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join(timeout=10.0)
+        assert not errors, errors
+        assert len(results) == 2, "concurrent call deadlocked"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 def _check_loop_reuse(bridge: DimonichBridge) -> None:
@@ -107,6 +158,7 @@ def main() -> int:
         assert unknown["result"]["isError"] is True
 
         _check_loop_reuse(bridge)
+        _check_concurrent_calls(bridge)
 
     bridge.close_sync()
     print("DIMONICH MCP SMOKE OK")

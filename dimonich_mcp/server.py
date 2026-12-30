@@ -205,7 +205,11 @@ class DimonichBridge:
         # ThreadingHTTPServer обрабатывает запросы в разных потоках;
         # ленивая инициализация агента/источника и вызовы инструментов
         # сериализуются одним замком (state.json дополнительно защищён _LockedState).
-        self._lock = threading.Lock()
+        # Замок обязан быть asyncio-совместимым: все корутины моста идут в
+        # одном выделенном loop-потоке, и если бы корутина брала threading.Lock
+        # на время await (запрос метрик), второй конкурентный запрос заблокировал
+        # бы сам loop-поток, а первый уже никогда не смог бы отпустить замок.
+        self._lock = asyncio.Lock()
         # httpx.AsyncClient (HttpMetricsSource) и redis-клиент (StreamActionQueue)
         # привязаны к event loop, в котором открыли соединение: повторный запуск
         # корутины через новый asyncio.run() падает с "Event loop is closed".
@@ -270,7 +274,7 @@ class DimonichBridge:
         return self._agent
 
     async def aclose(self) -> None:
-        with self._lock:
+        async with self._lock:
             queue, source = self._queue, self._source
             self._queue = None
             self._source = None
@@ -426,13 +430,10 @@ class DimonichBridge:
             raise ValueError(f"Unknown tool: {name}")
         # Все корутины моста идут через один выделенный loop-поток
         # (см. call_sync), поэтому asyncio.Lock внутри агента не конфликтует
-        # с разными event loop'ами. threading.Lock защищает от параллельных
-        # запросов из потоков HTTP-сервера.
-        self._lock.acquire()
-        try:
+        # с разными event loop'ами. self._lock — asyncio.Lock: он уступает
+        # управление другим запросам при ожидании и не блокирует loop-поток.
+        async with self._lock:
             return await handler(arguments)
-        finally:
-            self._lock.release()
 
 
 def _jsonrpc_result(req_id: Any, result: Any) -> dict[str, Any]:
