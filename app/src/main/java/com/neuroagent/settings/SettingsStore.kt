@@ -52,8 +52,10 @@ class SettingsStore(context: Context) {
     /**
      * True when Keystore-backed encrypted prefs are usable. False after a Keystore
      * failure: [prefs] falls back to a plain file and the app still starts (v2 could
-     * die before the first frame on a broken Keystore). API keys are never kept in
-     * [prefs] — they live in [secrets] — so the fallback does not leak them.
+     * die before the first frame on a broken Keystore). API keys and MCP server tokens
+     * are never written into the fallback — they live in [secrets] — but the fallback
+     * still holds endpoints/prompts unencrypted, so the UI warns the user
+     * (see [com.neuroagent.ui.SettingsScreen]).
      */
     var securePrefsAvailable: Boolean = true
         private set
@@ -90,10 +92,13 @@ class SettingsStore(context: Context) {
     /**
      * Key renames must never lose user data: each step is idempotent and the version lives
      * in the plain preferences file so it is readable before the Keystore is available.
+     * When a secret cannot be persisted (Keystore down) the schema version is NOT bumped,
+     * so the move is retried on a later start instead of deleting the only copy.
      */
     private fun migrate() {
         val from = uiPrefs.getInt(KEY_SCHEMA, 0)
         if (from >= SCHEMA_VERSION) return
+        var pending = false
 
         if (from < 1) {
             // Early builds exposed a single "screen" gate that mixed reading and acting.
@@ -107,13 +112,30 @@ class SettingsStore(context: Context) {
             for (index in 0..2) {
                 val stored = prefs.getString("slot$index.key", "") ?: ""
                 if (stored.isNotBlank() && secrets.get(secretName(index)) == null) {
-                    secrets.put(secretName(index), stored)
+                    if (secrets.put(secretName(index), stored)) {
+                        prefs.edit().remove("slot$index.key").apply()
+                    } else {
+                        // Keep the encrypted copy until the Keystore accepts it.
+                        pending = true
+                    }
                 }
-                prefs.edit().remove("slot$index.key").apply()
+            }
+        }
+        if (from < 3) {
+            // MCP server tokens move out of the mcp.servers JSON into SecretStore so a
+            // plain-prefs fallback (broken Keystore) can never leak them.
+            val legacy = com.neuroagent.mcp.JsonRpcCodec.decodeServers(
+                prefs.getString("mcp.servers", "[]") ?: "[]"
+            )
+            if (legacy.any { it.token.isNotBlank() && secrets.get(mcpSecretName(it.name)) == null }) {
+                saveMcpServers(legacy)
+                if (legacy.any { it.token.isNotBlank() && secrets.get(mcpSecretName(it.name)) == null }) {
+                    pending = true
+                }
             }
         }
 
-        uiPrefs.edit().putInt(KEY_SCHEMA, SCHEMA_VERSION).apply()
+        if (!pending) uiPrefs.edit().putInt(KEY_SCHEMA, SCHEMA_VERSION).apply()
     }
 
     fun cloudSlot(index: Int): CloudSlot {
@@ -215,15 +237,36 @@ class SettingsStore(context: Context) {
         set(value) { prefs.edit().putBoolean("perm.schedules", value).apply() }
 
     /**
-     * Configured MCP servers. Tokens are stored in the same JSON for simplicity; the file
-     * itself is the EncryptedSharedPreferences-backed store, and the agent only sees the
-     * tools a server advertises.
+     * Configured MCP servers. Tokens live in [secrets] (Keystore-backed), keyed by
+     * server name; the `mcp.servers` JSON keeps only name/url. A legacy JSON token is
+     * still honoured for reading until migration moves it, and a token the Keystore
+     * refused to encrypt stays in the JSON only while the prefs themselves are encrypted
+     * — the plain fallback never receives it.
      */
     val mcpServers: List<com.neuroagent.mcp.McpServerConfig>
         get() = com.neuroagent.mcp.JsonRpcCodec.decodeServers(prefs.getString("mcp.servers", "[]") ?: "[]")
+            .map { server ->
+                server.copy(token = secrets.get(mcpSecretName(server.name)) ?: server.token)
+            }
 
     fun saveMcpServers(servers: List<com.neuroagent.mcp.McpServerConfig>) {
-        prefs.edit().putString("mcp.servers", com.neuroagent.mcp.JsonRpcCodec.encodeServers(servers)).apply()
+        val stripped = servers.map { server ->
+            val token = server.token.trim()
+            val stored = if (token.isBlank()) true else secrets.put(mcpSecretName(server.name), token)
+            server.copy(
+                token = when {
+                    stored -> ""
+                    securePrefsAvailable -> token // legacy encrypted-prefs path, same safety as before
+                    else -> "" // never write a token into the plain fallback
+                },
+            )
+        }
+        prefs.edit()
+            .putString("mcp.servers", com.neuroagent.mcp.JsonRpcCodec.encodeServers(stripped))
+            .apply()
+        // Tokens of servers removed from the list must not linger in the store.
+        val wanted = servers.map { mcpSecretName(it.name) }.toSet()
+        secrets.names("mcp.").filterNot { it in wanted }.forEach { secrets.remove(it) }
     }
 
     fun addMcpServer(server: com.neuroagent.mcp.McpServerConfig) {
@@ -235,6 +278,10 @@ class SettingsStore(context: Context) {
     fun removeMcpServer(name: String) {
         saveMcpServers(mcpServers.filterNot { it.name == name })
     }
+
+    /** SecretStore key for an MCP server token; the name is flattened to key-safe chars. */
+    private fun mcpSecretName(serverName: String) =
+        "mcp.${serverName.replace(Regex("[^A-Za-z0-9._-]"), "_")}.token"
 
     /** SAF tree URIs the user granted via the folder picker. Empty until the user adds one. */
     val fileRoots: Set<String>
@@ -340,7 +387,7 @@ class SettingsStore(context: Context) {
     companion object {
         private const val MAX_LOG_BYTES = 64 * 1024
         private const val KEY_SCHEMA = "schema.version"
-        private const val SCHEMA_VERSION = 2
+        private const val SCHEMA_VERSION = 3
         const val DEFAULT_SYSTEM_PROMPT =
             "Ты — NeuroAgent, автономный агент на Android. Для действий на устройстве используй инструменты. " +
                 "Сначала проверь состояние экрана, затем действуй, и после каждого действия проверяй результат. " +

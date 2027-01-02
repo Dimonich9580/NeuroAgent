@@ -33,6 +33,7 @@
 
     <!-- Настройки -->
     <string name="settings_ai_provider">Провайдер ИИ</string>
+    <string name="settings_insecure_storage_warning">Безопасное хранилище недоступно: настройки сохраняются незашифрованными (API-ключи и токены не сохраняются до восстановления Keystore).</string>
     <string name="settings_cloud_slot">Облако, слот %1$d</string>
     <string name="settings_local_gguf">Локально (GGUF)</string>
     <string name="settings_slot_header">Слот %1$d (OpenAI-совместимый)</string>

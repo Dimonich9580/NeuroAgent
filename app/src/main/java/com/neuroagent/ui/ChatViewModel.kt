@@ -160,9 +160,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 append(UiItem.Error(e.message ?: e::class.java.simpleName))
                 finishTask(TaskState.FAILED, error = e.message ?: e::class.java.simpleName)
-            } catch (e: Throwable) {
+            } catch (e: LinkageError) {
                 // Errors such as UnsatisfiedLinkError (native llama lib missing for the
                 // device ABI) used to escape and leave the task stuck in RUNNING.
+                // LinkageError specifically: OOM/StackOverflow must keep killing the
+                // process instead of being dressed up as a failed chat turn.
                 append(UiItem.Error(e.message ?: e::class.java.simpleName))
                 finishTask(TaskState.FAILED, error = e.message ?: e::class.java.simpleName)
             } finally {
