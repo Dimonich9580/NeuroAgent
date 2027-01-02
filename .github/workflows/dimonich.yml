@@ -33,6 +33,9 @@ on:
       # Правка самого workflow тоже должна прогоняться своим же PR.
       - '.github/workflows/dimonich.yml'
 
+permissions:
+  contents: read
+
 jobs:
   python:
     name: py_compile + smoke
