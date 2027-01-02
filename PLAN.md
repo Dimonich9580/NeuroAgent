@@ -292,6 +292,72 @@ is closed` не воспроизводится). В среде без `~/.dimoni
 Prometheus на `127.0.0.1:9090` инструмент честно возвращает `isError: true`
 с текстом `Dimonich error: All connection attempts failed` — это ожидаемое
 поведение, а не отказ сервера. Клиент Kai на устройстве не проверялся — устройства нет.
+
+## 7g. NeuroAgent внутри Kai 9000: мост `neuroagent_mcp` и фикс запуска v2
+
+Основной сценарий теперь такой: **программа Kai9000 — оболочка/хост, а
+NeuroAgent — функционал внутри неё**. `dimonich_mcp` (см. §7f) отдаёт в Kai
+только инструменты MLOps-оркестратора; раньше не было пути, по которому чат
+Kai мог бы пользоваться функционалом самого NeuroAgent (статус агента,
+память, задачи, shell). `neuroagent_mcp/` закрывает этот пробел отдельным
+stdlib-процессом, повторяющим контракт §7f (Streamable HTTP, сессии,
+batch, `DELETE`, `/health`), но **без импорта пакета Dimonich** — лицензии
+GPL-приложения и Apache-оболочки не смешиваются, мосты сосуществуют на
+разных портах (`dimonich_mcp` — 8765, `neuroagent_mcp` — 8766). Для
+терминального оркестратора `kai9000-orchestrator` (его транспорт — stdio,
+конфиг `[[mcp_client.servers]]`) добавлен тот же мост по stdio —
+`python -m neuroagent_mcp.stdio`.
+
+| Файл | Изменение | Зачем |
+|---|---|---|
+| `neuroagent_mcp/server.py` | `NeuroAgentBridge` (`call_sync`): `neuroagent_status`, `neuroagent_memory_save`, `neuroagent_memory_search`, `neuroagent_run_task`, `neuroagent_shell`; `MemoryStore` (JSON, атомарная запись), `AuditLog` (JSONL) | Функционал NeuroAgent, доступный чату Kai; секреты не читаются и не возвращаются |
+| `neuroagent_mcp/stdio.py` | Чтение JSON-RPC по строкам stdin → тот же `handle_rpc` → stdout | Совместимость с `kai9000-orchestrator` (stdio-TOML) |
+| `neuroagent_mcp/smoke.py` | In-process: initialize, точный список инструментов, dry-run отказы, память, exec-режим | Регрессии гейтов без сети |
+| `neuroagent_mcp/smoke_http.py` | Полный путь Kai по HTTP на эфемерном порту (как в §7f) | Транспортный контракт |
+| `termux/neuroagent-mcp.sh` | `start\|foreground\|status\|stop`, pid `~/.neuroagent/mcp.pid`, health-check | Запуск моста на Termux |
+| `skills/neuroagent/SKILL.md` | Навык Kai (`mcp_neuroagent_neuroagent_*`), правила dry-run | Оболочка знает про функционал NeuroAgent |
+
+**Режимы.** По умолчанию `dry_run`: `neuroagent_run_task` только записывает
+задачу в `~/.neuroagent/task-inbox.jsonl`, `neuroagent_shell` возвращает
+`{"executed": false, "mode": "dry_run", "hint": "…NEUROAGENT_MCP_ENABLE_EXEC=1…"}`.
+Выполнение включается `NEUROAGENT_MCP_ENABLE_EXEC=1` (или `--enable-exec`);
+вывод ограничен (12000 символов), таймаут — 60 с по умолчанию (макс. 300).
+Память (`memory.json`, атомарная замена, потокобезопасно) и аудит
+(`audit.log.jsonl`) живут в `NEUROAGENT_MCP_STATE_DIR` или `~/.neuroagent`.
+Мост честно **не** имитирует on-device действия Android-приложения (экран,
+тапы, Shizuku): их по-прежнему делает `com.neuroagent` на устройстве.
+
+**Фикс запуска (v2 не стартовала на устройстве).** Источников несколько, на
+устройстве v2 падала молча — логов с устройства нет, поэтому исправлены все
+точки, где холодный старт мог умереть до первого кадра:
+
+- `SettingsStore`: создание `MasterKey`/`EncryptedSharedPreferences` обёрнуто
+  в `try/catch` — при сбое Keystore приложение стартует на обычном файле
+  `neuroagent_prefs_fallback` с видимым флагом `securePrefsAvailable=false`
+  (API-ключи при этом не страдают: они лежат в `SecretStore`, а не в `prefs`);
+  `migrate()` вызывается через `runCatching` — сбой миграции не прерывает
+  конструктор и не помечает схему обновлённой.
+- `SecretStore.persist()`: если шифрование недоступно, существующий файл
+  больше не перезаписывается строками с пустым шифртекстом (раньше секреты
+  молча стирались).
+- `NeuroAgentApp.onCreate`: шаги загрузки (`recoverInterrupted`,
+  `importLegacyIfEmpty`, MCP `refresh`) изолированы `runCatching` — падение
+  одного не валит процесс.
+- `ChatViewModel.dispatch`: добавлен `catch (Throwable)` — `Error` вида
+  `UnsatisfiedLinkError` (нет нативной `.so` под ABI устройства) больше не
+  уходит из корутины необработанным и не оставляет задачу в `RUNNING`.
+- `MainActivity`: чтение темы/шрифта при первой композиции обёрнуто в
+  `runCatching` с дефолтами — Keystore-сбой не убивает активность до кадра.
+- Версия поднята `versionCode 2 → 3`, `versionName "0.1.1" → "0.2.0"`
+  (у v2 versionName совпадал с v1.1 — обновление поверх v1 могло вести себя
+  как «та же версия»).
+
+**Проверка.** `python -m neuroagent_mcp.smoke` — зелёный (dry-run отказ,
+память, exec `42`). `smoke_http` в Windows-песочнице не запускается
+(sandbox блокирует `connect()` на loopback, WinError 10013) — проходит в
+CI. Kotlin-правки не собирались (в песочнице нет `local.properties`/SDK) —
+нужна сборка на хосте и проверка на устройстве; точное ТЗ совпадения
+требует путей из локальных заметок вне репозитория.
 Примечание: в PowerShell `$r.Headers['Mcp-Session-Id']` — массив строк, его надо
 раскрывать (`@(...)[0]`), иначе сервер получит мусорный sid и ответит 404.
 

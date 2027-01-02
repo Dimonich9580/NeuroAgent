@@ -12,6 +12,7 @@ on:
       - 'termux/**'
       - 'scripts/**'
       - 'dimonich_mcp/**'
+      - 'neuroagent_mcp/**'
       - 'smoke.py'
       - 'cluster-checks.sh'
       - 'k8s-*.yaml'
@@ -25,6 +26,7 @@ on:
       - 'termux/**'
       - 'scripts/**'
       - 'dimonich_mcp/**'
+      - 'neuroagent_mcp/**'
       - 'smoke.py'
       - 'cluster-checks.sh'
       - 'k8s-*.yaml'
@@ -53,6 +55,9 @@ jobs:
             dimonich_mcp/server.py dimonich_mcp/__init__.py \
             dimonich_mcp/smoke.py dimonich_mcp/smoke_decide.py \
             dimonich_mcp/smoke_http.py \
+            neuroagent_mcp/server.py neuroagent_mcp/stdio.py \
+            neuroagent_mcp/__init__.py neuroagent_mcp/smoke.py \
+            neuroagent_mcp/smoke_http.py \
             smoke.py
       - name: smoke
         run: python smoke.py
@@ -61,6 +66,10 @@ jobs:
           python -m dimonich_mcp.smoke
           python -m dimonich_mcp.smoke_decide
           python -m dimonich_mcp.smoke_http
+      - name: neuroagent mcp smoke
+        run: |
+          python -m neuroagent_mcp.smoke
+          python -m neuroagent_mcp.smoke_http
 
   shell-yaml:
     name: bash -n + yaml
@@ -76,6 +85,7 @@ jobs:
           bash -n termux/tunnel.sh
           bash -n termux/push-screen.sh
           bash -n termux/mcp-server.sh
+          bash -n termux/neuroagent-mcp.sh
       - name: eol guard (файлы не должны содержать CRLF)
         run: |
           # Рабочее дерево Windows с core.autocrlf=true даёт CRLF, и bash на

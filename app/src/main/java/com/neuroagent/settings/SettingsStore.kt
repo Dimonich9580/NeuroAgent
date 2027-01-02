@@ -49,24 +49,42 @@ class SettingsStore(context: Context) {
      */
     private val uiPrefs = context.getSharedPreferences("neuroagent_ui", Context.MODE_PRIVATE)
 
+    /**
+     * True when Keystore-backed encrypted prefs are usable. False after a Keystore
+     * failure: [prefs] falls back to a plain file and the app still starts (v2 could
+     * die before the first frame on a broken Keystore). API keys are never kept in
+     * [prefs] — they live in [secrets] — so the fallback does not leak them.
+     */
+    var securePrefsAvailable: Boolean = true
+        private set
+
     private val prefs: SharedPreferences = run {
-        val masterKey = MasterKey.Builder(context.applicationContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            context.applicationContext,
-            "neuroagent_secure_prefs",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-        )
+        try {
+            val masterKey = MasterKey.Builder(context.applicationContext)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                context.applicationContext,
+                "neuroagent_secure_prefs",
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+        } catch (e: Exception) {
+            securePrefsAvailable = false
+            android.util.Log.w("SettingsStore", "secure prefs unavailable, plain fallback", e)
+            context.applicationContext.getSharedPreferences("neuroagent_prefs_fallback", Context.MODE_PRIVATE)
+        }
     }
 
     /** API keys live outside the preferences file, encrypted by a Keystore-only key. */
     private val secrets = SecretStore(context.applicationContext)
 
     init {
-        migrate()
+        // Migration must never abort construction: a failed step leaves the schema
+        // version untouched so the next start retries instead of dying on launch.
+        runCatching { migrate() }
+            .onFailure { android.util.Log.w("SettingsStore", "migration failed", it) }
     }
 
     /**

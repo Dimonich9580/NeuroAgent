@@ -59,12 +59,18 @@ class SecretStore(context: Context) {
     }
 
     private fun persist() {
-        val lines = cache.entries.joinToString("\n") { (k, v) ->
-            "$k=${encrypt(v) ?: ""}"
+        // If encryption is unavailable, keep the existing on-disk values untouched
+        // instead of silently overwriting secrets with empty ciphertext.
+        val lines = cache.entries.mapNotNull { (k, v) ->
+            encrypt(v)?.let { "$k=$it" }
+        }
+        if (lines.size < cache.size) {
+            android.util.Log.w("SecretStore", "encryption unavailable, secrets not persisted")
+            return
         }
         runCatching {
             file.parentFile?.mkdirs()
-            file.writeText(lines)
+            file.writeText(lines.joinToString("\n"))
         }
     }
 

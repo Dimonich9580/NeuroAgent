@@ -160,6 +160,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 append(UiItem.Error(e.message ?: e::class.java.simpleName))
                 finishTask(TaskState.FAILED, error = e.message ?: e::class.java.simpleName)
+            } catch (e: Throwable) {
+                // Errors such as UnsatisfiedLinkError (native llama lib missing for the
+                // device ABI) used to escape and leave the task stuck in RUNNING.
+                append(UiItem.Error(e.message ?: e::class.java.simpleName))
+                finishTask(TaskState.FAILED, error = e.message ?: e::class.java.simpleName)
             } finally {
                 dropEmptyTrailingAssistant()
                 _state.update { it.copy(busy = false, step = 0, totalSteps = 0) }

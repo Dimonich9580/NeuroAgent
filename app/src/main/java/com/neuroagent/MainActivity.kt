@@ -53,9 +53,17 @@ class MainActivity : ComponentActivity() {
             val s = app.settings
             val revision by s.appearanceRevision.collectAsState()
             // Reading through revision makes the theme recompose when a setting changes.
-            val themeMode = remember(revision) { s.themeMode }
-            val fontScale = remember(revision) { s.fontScalePercent }
-            val fontPath = remember(revision) { s.fontPath }
+            // A Keystore/prefs failure must not kill the activity before the first
+            // frame (v2 did not launch on some devices), so fall back to defaults.
+            val themeMode = remember(revision) {
+                runCatching { s.themeMode }.getOrDefault(com.neuroagent.settings.ThemeMode.DARK)
+            }
+            val fontScale = remember(revision) {
+                runCatching { s.fontScalePercent }.getOrDefault(100)
+            }
+            val fontPath = remember(revision) {
+                runCatching { s.fontPath }.getOrDefault("")
+            }
 
             NeuroAgentTheme(themeMode, fontScale, fontPath) {
                 Surface(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
