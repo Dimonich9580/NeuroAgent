@@ -537,7 +537,11 @@ def make_handler(bridge: DimonichBridge) -> type[BaseHTTPRequestHandler]:
             if self.path.split("?", 1)[0] not in ("/mcp", "/"):
                 self._send(HTTPStatus.NOT_FOUND, b'{"error":"not found"}')
                 return
-            length = int(self.headers.get("Content-Length", "0"))
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send(HTTPStatus.BAD_REQUEST, b'{"error":"invalid Content-Length"}')
+                return
             if length <= 0 or length > 1_000_000:
                 self._send(HTTPStatus.BAD_REQUEST, b'{"error":"invalid body length"}')
                 return
