@@ -223,6 +223,73 @@ def main() -> int:
             )
             assert status == 200 and ping["result"] == {}, (status, ping)
             print("stateless ping: 200")
+
+            # negotiate the 2025-03-26 Streamable HTTP version when asked
+            status, init25, _ = _post_session(
+                f"{base}/mcp",
+                {
+                    "jsonrpc": "2.0",
+                    "id": 12,
+                    "method": "initialize",
+                    "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "cli", "version": "0"}},
+                },
+            )
+            assert status == 200 and init25["result"]["protocolVersion"] == "2025-03-26", init25
+            status, init_bad, _ = _post_session(
+                f"{base}/mcp",
+                {
+                    "jsonrpc": "2.0",
+                    "id": 13,
+                    "method": "initialize",
+                    "params": {"protocolVersion": "1999-01-01", "capabilities": {}, "clientInfo": {"name": "cli", "version": "0"}},
+                },
+            )
+            assert init_bad["result"]["protocolVersion"] == PROTOCOL_VERSION, init_bad
+            print("protocol negotiation: 2025-03-26 accepted, unknown ->", PROTOCOL_VERSION)
+
+            # --- security gates: bearer token + Host/Origin validation ---
+            token_bridge = NeuroAgentBridge(enable_exec=False, state=state)
+            token_server = ThreadingHTTPServer(
+                ("127.0.0.1", 0), make_handler(token_bridge, token="s3cret")
+            )
+            tbase = f"http://127.0.0.1:{token_server.server_address[1]}"
+            tthread = threading.Thread(target=token_server.serve_forever, daemon=True)
+            tthread.start()
+            try:
+                ping_bytes = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode()
+                plain_headers = {"Content-Type": "application/json", "Accept": "application/json"}
+
+                def raw_post(url: str, headers: dict[str, str]) -> int:
+                    req = urllib.request.Request(url, data=ping_bytes, headers=headers, method="POST")
+                    try:
+                        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+                            return resp.status
+                    except urllib.error.HTTPError as exc:
+                        return exc.code
+
+                assert raw_post(f"{tbase}/mcp", plain_headers) == 401, "missing token must be 401"
+                assert raw_post(f"{tbase}/mcp", {**plain_headers, "Authorization": "Bearer wrong"}) == 401
+                assert raw_post(f"{tbase}/mcp", {**plain_headers, "Authorization": "Bearer s3cret"}) == 200
+                print("bearer token: 401/401/200")
+
+                # Host spoofing (DNS rebinding) must fail even with a valid token
+                assert raw_post(
+                    f"{tbase}/mcp",
+                    {**plain_headers, "Authorization": "Bearer s3cret", "Host": "evil.example"},
+                ) == 400
+                # …and without auth mode too
+                assert raw_post(f"{base}/mcp", {**plain_headers, "Host": "evil.example"}) == 400
+                print("spoofed Host: 400")
+
+                # non-loopback Origin is refused while unauthenticated
+                assert raw_post(f"{base}/mcp", {**plain_headers, "Origin": "http://evil.example"}) == 403
+                assert raw_post(f"{base}/mcp", {**plain_headers, "Origin": f"http://127.0.0.1:{port}"}) == 200
+                print("Origin gate: 403/200")
+            finally:
+                token_server.shutdown()
+                token_server.server_close()
+                tthread.join(timeout=5)
+                token_bridge.close_sync()
         finally:
             server.shutdown()
             server.server_close()

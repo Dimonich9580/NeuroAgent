@@ -57,7 +57,7 @@ jobs:
             dimonich_mcp/smoke_http.py \
             neuroagent_mcp/server.py neuroagent_mcp/stdio.py \
             neuroagent_mcp/__init__.py neuroagent_mcp/smoke.py \
-            neuroagent_mcp/smoke_http.py \
+            neuroagent_mcp/smoke_http.py neuroagent_mcp/smoke_stdio.py \
             smoke.py
       - name: smoke
         run: python smoke.py
@@ -70,6 +70,7 @@ jobs:
         run: |
           python -m neuroagent_mcp.smoke
           python -m neuroagent_mcp.smoke_http
+          python -m neuroagent_mcp.smoke_stdio
 
   shell-yaml:
     name: bash -n + yaml

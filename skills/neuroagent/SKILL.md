@@ -36,13 +36,16 @@ Shizuku, файлы на устройстве) работает на устро�
    `NEUROAGENT_MCP_ENABLE_EXEC=1` — объясни, что выполнение включается
    запуском моста с этой переменной (или `--enable-exec`), и что мост
    слушает только loopback.
-4. Не пытайся через мост управлять экраном Android, тапами, Shizuku или
+4. Если мост запущен с `NEUROAGENT_MCP_TOKEN` и Kai получает `401` — значит
+   в настройке MCP-сервера не заполнено поле Token (ввести тот же токен;
+   Kai отправит его как `Authorization: Bearer …`).
+5. Не пытайся через мост управлять экраном Android, тапами, Shizuku или
    календарём — это делает само приложение `com.neuroagent` на устройстве,
    а не Kai-мост.
-5. Память (`~/.neuroagent/memory.json`), задачи (`~/.neuroagent/task-inbox.jsonl`)
+6. Память (`~/.neuroagent/memory.json`), задачи (`~/.neuroagent/task-inbox.jsonl`)
    и аудит (`~/.neuroagent/audit.log.jsonl`) — обычные файлы хоста; не
    записывай туда секреты и API-ключи.
-6. Для запуска сервера прямо из песочницы Kai:
+7. Для запуска сервера прямо из песочницы Kai:
 
 ```bash
 cd ~/NeuroAgent                    # или путь, куда склонирован репозиторий
@@ -54,7 +57,7 @@ bash termux/neuroagent-mcp.sh stop
 Эквивалент вручную:
 
 ```bash
-nohup python -m neuroagent_mcp.server --host 127.0.0.1 --port 8766 > ~/.neuroagent/mcp.log 2>&1 &
+nohup python3 -m neuroagent_mcp.server --host 127.0.0.1 --port 8766 > ~/.neuroagent/mcp.log 2>&1 &
 curl -s http://127.0.0.1:8766/health
 ```
 

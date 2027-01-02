@@ -16,9 +16,12 @@
 #   NEUROAGENT_MCP_PORT         (по умолчанию 8766; dimonich_mcp занимает 8765)
 #   NEUROAGENT_MCP_ENABLE_EXEC  =1 включает выполнение shell/run_task
 #   NEUROAGENT_MCP_STATE_DIR    каталог состояния (по умолчанию ~/.neuroagent)
+#   NEUROAGENT_MCP_TOKEN        bearer-токен (Authorization: Bearer …); обязателен
+#                               для небина loopback; в Kai вводится в поле Token
 #
-# Безопасность: по умолчанию только loopback и dry_run. Не выставляйте
-# NEUROAGENT_MCP_HOST=0.0.0.0 без токена и TLS — у моста нет аутентификации.
+# Безопасность: по умолчанию только loopback и dry_run. Loopback на Android
+# доступен и другим приложениям, поэтому при ENABLE_EXEC=1 задайте токен.
+# Не выставляйте NEUROAGENT_MCP_HOST=0.0.0.0 без токена и TLS.
 set -euo pipefail
 
 HOST="${NEUROAGENT_MCP_HOST:-127.0.0.1}"
@@ -35,7 +38,7 @@ die() { printf '[neuroagent-mcp][FAIL] %s\n' "$*" >&2; exit 1; }
 
 # Проверка живости без внешних зависимостей (curl в Termux может отсутствовать).
 health() {
-    python - "$HOST" "$PORT" <<'PY' >/dev/null 2>&1
+    python3 - "$HOST" "$PORT" <<'PY' >/dev/null 2>&1
 import sys, urllib.request
 host, port = sys.argv[1], sys.argv[2]
 try:
@@ -90,7 +93,7 @@ cmd_start() {
     fi
     mkdir -p "$STATE_DIR"
     cd "$ROOT"
-    nohup python -m neuroagent_mcp.server --host "$HOST" --port "$PORT" \
+    nohup python3 -m neuroagent_mcp.server --host "$HOST" --port "$PORT" \
         >"$LOG" 2>&1 &
     pid=$!
     printf '%s' "$pid" >"$PIDFILE"
@@ -112,7 +115,7 @@ cmd_foreground() {
     [ -d "$ROOT/neuroagent_mcp" ] || die "нет $ROOT/neuroagent_mcp — проверьте путь репозитория"
     mkdir -p "$STATE_DIR"
     cd "$ROOT"
-    exec python -m neuroagent_mcp.server --host "$HOST" --port "$PORT"
+    exec python3 -m neuroagent_mcp.server --host "$HOST" --port "$PORT"
 }
 
 case "${1:-start}" in

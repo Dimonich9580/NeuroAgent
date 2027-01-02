@@ -19,14 +19,21 @@ processes linked over HTTP, exactly like ``dimonich_mcp`` links Dimonich.
 
 Safety model (mirrors the Android app's permission gates):
 
-* loopback (``127.0.0.1``) by default — never bind a public interface
-  without a token/TLS, this bridge has no authentication;
+* loopback (``127.0.0.1``) by default; while unauthenticated the
+  ``Host``/``Origin`` headers are validated so a browser cannot reach
+  the bridge through DNS rebinding;
+* ``NEUROAGENT_MCP_TOKEN`` (or ``--token``) enables bearer auth
+  (``Authorization: Bearer …`` — the header the Kai MCP client already
+  sends); binding to a non-loopback address is refused until a token
+  is set, because other apps on the device can reach loopback too;
 * execution (``neuroagent_run_task`` / ``neuroagent_shell``) is disabled
   unless ``NEUROAGENT_MCP_ENABLE_EXEC=1`` (or ``--enable-exec``) — the
   refused payload is the honest dry-run shape, not an error;
 * memory writes go to ``~/.neuroagent/memory.json`` (override with
-  ``NEUROAGENT_MCP_STATE_DIR``), atomic replace under a thread lock;
-* every call is appended to ``~/.neuroagent/audit.log.jsonl`` (bounded);
+  ``NEUROAGENT_MCP_STATE_DIR``), atomic replace under a thread lock plus
+  an advisory cross-process file lock (fcntl where available);
+* every successful and failed tool call is appended to
+  ``~/.neuroagent/audit.log.jsonl`` (bounded; never arguments or output);
 * secrets (API keys) are never read here and never echoed back.
 
 The Android app itself (``com.neuroagent``) keeps its own gates
@@ -38,6 +45,7 @@ server side so Kai can drive NeuroAgent functionality from its chat.
 from __future__ import annotations
 
 import argparse
+import hmac
 import json
 import logging
 import os
@@ -46,21 +54,34 @@ import sys
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Optional
+from urllib.parse import urlparse
+
+try:  # POSIX (Termux/Linux); absent on Windows, where the lock is a no-op
+    import fcntl
+except ImportError:  # pragma: no cover - Windows dev boxes
+    fcntl = None
 
 log = logging.getLogger("neuroagent.mcp")
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "neuroagent-mcp", "version": "1.0.0"}
+# The bridge implements the shared core of both versions; respond with the
+# version the client asked for when it is one of these.
+SUPPORTED_PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26")
+SERVER_INFO = {"name": "neuroagent-mcp", "version": "1.1.0"}
 SESSION_TTL_SECONDS = 3600
 
 ENV_EXEC = "NEUROAGENT_MCP_ENABLE_EXEC"
 ENV_STATE_DIR = "NEUROAGENT_MCP_STATE_DIR"
+ENV_TOKEN = "NEUROAGENT_MCP_TOKEN"
 DEFAULT_PORT = 8766  # dimonich_mcp owns 8765; keep both bridges coexisting
+
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "ip6-localhost", "ip6-loopback"}
 
 MEMORY_SAVE_MAX_CHARS = 4000
 MEMORY_SEARCH_MAX_KEY_CHARS = 200
@@ -230,12 +251,37 @@ TOOLS: list[dict[str, Any]] = [
 
 
 class MemoryStore:
-    """Simple JSON memory file with atomic replace + thread lock."""
+    """Simple JSON memory file with atomic replace + thread lock.
+
+    The HTTP server and the stdio shim are separate processes sharing the same
+    file, so a save reloads under an advisory ``flock`` first: without it the
+    last writer would replace the whole list and silently drop the other
+    process's entries.
+    """
 
     def __init__(self, path: Path) -> None:
         self._path = path
         self._lock = threading.Lock()
         self._items: list[dict[str, Any]] = self._load()
+
+    @contextmanager
+    def _file_lock(self):
+        if fcntl is None:  # pragma: no cover - Windows: best effort
+            yield
+            return
+        try:
+            fh = self._path.with_name(self._path.name + ".lock").open("a+")
+        except OSError:
+            yield
+            return
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            yield
+        finally:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+            finally:
+                fh.close()
 
     def _load(self) -> list[dict[str, Any]]:
         try:
@@ -248,7 +294,7 @@ class MemoryStore:
 
     def _persist(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self._path.with_suffix(".json.tmp")
+        tmp = self._path.with_name(self._path.name + ".tmp")
         tmp.write_text(
             json.dumps(self._items, ensure_ascii=False, indent=2), encoding="utf-8"
         )
@@ -261,8 +307,9 @@ class MemoryStore:
             "tags": tags,
             "created_at": _now_iso(),
         }
-        with self._lock:
-            self._items.append(item)
+        with self._lock, self._file_lock():
+            # Merge with whatever another bridge process saved meanwhile.
+            self._items = self._load() + [item]
             self._persist()
         return item
 
@@ -328,6 +375,16 @@ def _clip(text: str, limit: int) -> str:
     return text[:limit] + f"\n…[truncated {len(text) - limit} chars]"
 
 
+def _as_text(data: Any) -> str:
+    """Partial pipe output on timeout arrives as bytes on POSIX but as str
+    on Windows (CPython collects it via communicate() there); decode both."""
+    if data is None:
+        return ""
+    if isinstance(data, bytes):
+        return data.decode("utf-8", "replace")
+    return str(data)
+
+
 def _require_str(arguments: dict[str, Any], key: str, *, max_chars: int) -> str:
     value = arguments.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -372,8 +429,15 @@ class NeuroAgentBridge:
     def call_sync(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         handler = self._handlers.get(name)
         if handler is None:
+            self.audit.record({"tool": name, "ok": False, "error": "unknown_tool"})
             raise ValueError(f"Unknown tool: {name}")
-        result = handler(arguments)
+        try:
+            result = handler(arguments)
+        except Exception:
+            # Failed calls belong in the audit too; never record arguments or
+            # command text — they may carry secrets.
+            self.audit.record({"tool": name, "ok": False, "error": "failed"})
+            raise
         self.audit.record({"tool": name, "ok": True})
         return result
 
@@ -461,8 +525,8 @@ class NeuroAgentBridge:
             return {
                 "executed": True,
                 "exit_code": None,
-                "stdout": _clip(exc.stdout.decode("utf-8", "replace") if exc.stdout else "", SHELL_OUTPUT_MAX_CHARS),
-                "stderr": "",
+                "stdout": _clip(_as_text(exc.stdout), SHELL_OUTPUT_MAX_CHARS),
+                "stderr": _clip(_as_text(exc.stderr), SHELL_OUTPUT_MAX_CHARS),
                 "timed_out": True,
             }
 
@@ -510,10 +574,16 @@ def handle_rpc(
     params = payload.get("params") or {}
 
     if method == "initialize":
+        requested = str(params.get("protocolVersion") or "")
+        negotiated = (
+            requested
+            if requested in SUPPORTED_PROTOCOL_VERSIONS
+            else PROTOCOL_VERSION
+        )
         return _jsonrpc_result(
             req_id,
             {
-                "protocolVersion": PROTOCOL_VERSION,
+                "protocolVersion": negotiated,
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": SERVER_INFO,
             },
@@ -555,7 +625,9 @@ def handle_rpc(
     return _jsonrpc_error(req_id, -32601, f"Method not found: {method}")
 
 
-def make_handler(bridge: NeuroAgentBridge) -> type[BaseHTTPRequestHandler]:
+def make_handler(
+    bridge: NeuroAgentBridge, token: Optional[str] = None
+) -> type[BaseHTTPRequestHandler]:
     sessions = SessionStore()
 
     class NeuroAgentMcpHandler(BaseHTTPRequestHandler):
@@ -563,6 +635,53 @@ def make_handler(bridge: NeuroAgentBridge) -> type[BaseHTTPRequestHandler]:
 
         def log_message(self, fmt: str, *args: Any) -> None:
             log.info("%s - %s", self.address_string(), fmt % args)
+
+        # -- request gates ------------------------------------------------
+
+        def _bound_host(self) -> str:
+            return (self.server.server_address[0] or "").lower()
+
+        def _bound_is_loopback(self) -> bool:
+            bound = self._bound_host()
+            return bound.startswith("127.") or bound in LOOPBACK_HOSTS
+
+        def _host_name(self) -> Optional[str]:
+            value = self.headers.get("Host", "").strip().lower()
+            if not value:
+                return None
+            if value.startswith("["):  # bracketed IPv6: [::1]:8766
+                return value[1:].split("]", 1)[0]
+            if value.count(":") == 1:
+                value = value.rsplit(":", 1)[0]
+            return value
+
+        def _pass_gates(self) -> bool:
+            """Host/Origin anti-rebinding + bearer auth. Sends the rejection."""
+            host_name = self._host_name()
+            if host_name is None:
+                self._send(HTTPStatus.BAD_REQUEST, b'{"error":"missing Host header"}')
+                return False
+            if self._bound_is_loopback() and host_name not in LOOPBACK_HOSTS:
+                # DNS rebinding: an attacker's domain resolving to 127.0.0.1
+                # still sends its own Host header, so loopback binds must
+                # reject it outright.
+                log.warning("rejected Host header: %s", host_name)
+                self._send(HTTPStatus.BAD_REQUEST, b'{"error":"Host must be loopback"}')
+                return False
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin and token is None and self._bound_is_loopback():
+                origin_host = urlparse(origin).hostname or ""
+                if origin_host not in LOOPBACK_HOSTS:
+                    log.warning("rejected Origin header: %s", origin)
+                    self._send(HTTPStatus.FORBIDDEN, b'{"error":"origin not allowed"}')
+                    return False
+            if token:
+                auth = self.headers.get("Authorization", "")
+                supplied = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+                if not supplied or not hmac.compare_digest(supplied, token):
+                    self._send(HTTPStatus.UNAUTHORIZED, b'{"error":"unauthorized"}')
+                    return False
+            return True
 
         def _send(
             self,
@@ -594,7 +713,13 @@ def make_handler(bridge: NeuroAgentBridge) -> type[BaseHTTPRequestHandler]:
             if self.path.split("?", 1)[0] not in ("/mcp", "/"):
                 self._send(HTTPStatus.NOT_FOUND, b'{"error":"not found"}')
                 return
-            length = int(self.headers.get("Content-Length", "0"))
+            if not self._pass_gates():
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send(HTTPStatus.BAD_REQUEST, b'{"error":"invalid Content-Length"}')
+                return
             if length <= 0 or length > 1_000_000:
                 self._send(HTTPStatus.BAD_REQUEST, b'{"error":"invalid body length"}')
                 return
@@ -641,6 +766,8 @@ def make_handler(bridge: NeuroAgentBridge) -> type[BaseHTTPRequestHandler]:
             if self.path.split("?", 1)[0] not in ("/mcp", "/"):
                 self._send(HTTPStatus.NOT_FOUND, b'{"error":"not found"}')
                 return
+            if not self._pass_gates():
+                return
             sid = self._session_header()
             if sid is None:
                 self._send(HTTPStatus.BAD_REQUEST, b'{"error":"missing session id"}')
@@ -653,7 +780,12 @@ def make_handler(bridge: NeuroAgentBridge) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             # Kai uses POST only; a minimal health endpoint helps debugging.
+            # /health answers without the bearer token (the Termux launcher
+            # does not know it), but the Host gate still applies to GET.
             if self.path.split("?", 1)[0] == "/health":
+                if self._bound_is_loopback() and self._host_name() not in LOOPBACK_HOSTS:
+                    self._send(HTTPStatus.BAD_REQUEST, b'{"error":"Host must be loopback"}')
+                    return
                 self._send(
                     HTTPStatus.OK,
                     json.dumps(
@@ -672,6 +804,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--state-dir", default=None)
     parser.add_argument("--enable-exec", action="store_true")
+    parser.add_argument(
+        "--token",
+        default=None,
+        help="bearer token (env NEUROAGENT_MCP_TOKEN); required for non-loopback binds",
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(
@@ -679,16 +816,25 @@ def main(argv: Optional[list[str]] = None) -> int:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     enable = args.enable_exec or os.environ.get(ENV_EXEC) == "1"
+    token = (args.token or os.environ.get(ENV_TOKEN) or "").strip() or None
+    bound_loopback = args.host.startswith("127.") or args.host in LOOPBACK_HOSTS
+    if not bound_loopback and not token:
+        parser.error(
+            f"--host {args.host!r} exposes the bridge beyond loopback; other apps and "
+            "anyone on the network could drive it. Set NEUROAGENT_MCP_TOKEN (or --token) "
+            "first; loopback binds (127.0.0.1) do not need a token."
+        )
     bridge = NeuroAgentBridge(
         enable_exec=enable,
         state=Path(args.state_dir).expanduser() if args.state_dir else None,
     )
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(bridge))
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(bridge, token))
     log.info(
-        "neuroagent_mcp listening on http://%s:%d/mcp (exec=%s, state=%s)",
+        "neuroagent_mcp listening on http://%s:%d/mcp (exec=%s, auth=%s, state=%s)",
         args.host,
         args.port,
         enable,
+        "bearer" if token else "none",
         bridge.state_dir,
     )
     try:

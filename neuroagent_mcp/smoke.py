@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 from pathlib import Path
 
@@ -74,6 +75,10 @@ def main() -> None:
         assert bad_args["isError"] is True
         method_err = handle_rpc(bridge, {"jsonrpc": "2.0", "id": 9, "method": "nope"})
         assert method_err["error"]["code"] == -32601
+        # failed calls must also be audited (without arguments)
+        recent = bridge.audit.recent(50)
+        assert any(e.get("ok") is False and e.get("tool") == "neuroagent_unknown" for e in recent)
+        assert all("content" not in e and "command" not in e for e in recent)
 
         # exec-режим: команда выполняется, вывод и таймаут ограничены
         live = NeuroAgentBridge(enable_exec=True, state=state)
@@ -82,6 +87,15 @@ def main() -> None:
         task = _payload(_call(live, "neuroagent_run_task", {"task": "python -c \"print('ok')\""}))
         assert task["executed"] is True and "ok" in task["stdout"]
         assert len(_payload(_call(live, "neuroagent_status"))["recent_audit"]) > 0
+
+        # таймаут с уже накопленным выводом: не падать, вернуть timed_out
+        # (ловушка Windows: TimeoutExpired.stdout там str, а не bytes)
+        sleepy = (
+            f"{sys.executable!r} -c \"import sys,time;print('partial',flush=True);time.sleep(10)\""
+        )
+        timed = _payload(_call(live, "neuroagent_shell", {"command": sleepy, "timeout_seconds": 1}))
+        assert timed["executed"] is True and timed["timed_out"] is True
+        assert "partial" in timed["stdout"], timed
 
     print("NEUROAGENT MCP SMOKE OK")
 

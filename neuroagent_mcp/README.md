@@ -73,14 +73,28 @@ env = { NEUROAGENT_MCP_ENABLE_EXEC = "0" }
 - **По умолчанию `dry_run`**: `neuroagent_shell` и `neuroagent_run_task`
   возвращают `{"executed": false, "mode": "dry_run", "hint": "…NEUROAGENT_MCP_ENABLE_EXEC=1…"}`;
   `run_task` дополнительно кладёт запрос в `~/.neuroagent/task-inbox.jsonl`.
+  Потребителя у inbox пока нет — файл подготовлен под будущий воркер/приложение,
+  который будет забирать задачи; сейчас это журнал намерений.
 - **`exec`**: `NEUROAGENT_MCP_ENABLE_EXEC=1` (или `--enable-exec`) —
   `shell`/`run_task` выполняются локально от имени пользователя моста.
-  Опасно: мост не имеет аутентификации. Держите `127.0.0.1` (значение по
-  умолчанию) и не выставляйте `0.0.0.0` без токена/TLS.
+- **Токен**: `NEUROAGENT_MCP_TOKEN` (или `--token`) включает bearer-авторизацию
+  (`Authorization: Bearer …` — тот заголовок, что приложение NeuroAgent и Kai
+  уже умеют слать из поля Token). Запуск с `--host` вне loopback без токена
+  запрещён. `GET /health` отвечает без токена (для лаунчера).
+- **Почему токен нужен и на loopback**: на Android другие приложения (и браузер)
+  тоже достучатся до `127.0.0.1`; при `ENABLE_EXEC=1` это удалённое выполнение
+  команд для любого процесса на устройстве. Рекомендуется задавать токен вместе
+  с exec: `NEUROAGENT_MCP_ENABLE_EXEC=1 NEUROAGENT_MCP_TOKEN=$(openssl rand -hex 16) bash termux/neuroagent-mcp.sh`.
+- **Anti-rebinding**: на loopback-бине проверяются `Host` (не loopback → `400`)
+  и `Origin` (не-loopback при отсутствии токена → `403`) — DNS rebinding с
+  веб-страницы не приводит к доступу к мосту.
 - Память и чтение памяти доступны всегда — это не исполняющие гейты.
 - Каталог состояния: `NEUROAGENT_MCP_STATE_DIR` или `~/.neuroagent`.
-- Аудит: `audit.log.jsonl` (JSONL, обрезается по размеру), доступен через
-  `neuroagent_status.recent_audit`.
+- Аудит: `audit.log.jsonl` (JSONL, обрезается по размеру) — пишутся и
+  успешные, и неуспешные вызовы (`{"tool": …, "ok": false}`), но никогда
+  аргументы/вывод. Доступен через `neuroagent_status.recent_audit`.
+- Память `memory.json` пишется под advisory flock с перезагрузкой перед
+  записью — HTTP-сервер и stdio-шим могут работать параллельно.
 - Мост **не** читает Android Keystore и не возвращает API-ключи.
   Управление экраном/тапами/Shizuku/календарём/файлами устройства делает
   само приложение `com.neuroagent` на устройстве; мост на хосте его не
@@ -90,9 +104,11 @@ env = { NEUROAGENT_MCP_ENABLE_EXEC = "0" }
 
 ```bash
 python -m py_compile neuroagent_mcp/server.py neuroagent_mcp/stdio.py \
-  neuroagent_mcp/smoke.py neuroagent_mcp/smoke_http.py neuroagent_mcp/__init__.py
-python -m neuroagent_mcp.smoke        # in-process: initialize, tools/list, dry-run, memory, exec
-python -m neuroagent_mcp.smoke_http   # HTTP: health, сессия, batch, 404, DELETE, stateless
+  neuroagent_mcp/smoke.py neuroagent_mcp/smoke_http.py neuroagent_mcp/smoke_stdio.py \
+  neuroagent_mcp/__init__.py
+python -m neuroagent_mcp.smoke        # in-process: initialize, tools/list, dry-run, memory, exec, таймаут
+python -m neuroagent_mcp.smoke_http   # HTTP: health, сессия, batch, 404, DELETE, stateless, токен/Host/Origin
+python -m neuroagent_mcp.smoke_stdio  # stdio: реальный подпроцесс, 3 чистых JSON-RPC ответа
 ```
 
 > Примечание: в песочнице Windows `smoke_http` требует разрешённого
@@ -103,6 +119,6 @@ python -m neuroagent_mcp.smoke_http   # HTTP: health, сессия, batch, 404, 
 
 - `server.py` — Streamable HTTP MCP-сервер + `NeuroAgentBridge`.
 - `stdio.py` — stdio-обёртка для `kai9000-orchestrator`.
-- `smoke.py`, `smoke_http.py` — проверки без Termux/устройства.
+- `smoke.py`, `smoke_http.py`, `smoke_stdio.py` — проверки без Termux/устройства.
 - `../termux/neuroagent-mcp.sh` — лаунчер с pid-файлом и `/health`.
 - `../skills/neuroagent/SKILL.md` — скилл Kai.
