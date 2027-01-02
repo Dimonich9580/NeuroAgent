@@ -211,6 +211,47 @@ def main() -> int:
             )
             assert status == 200 and ping["result"] == {}, (status, ping)
             print("stateless ping: 200")
+
+            # --- security gates: bearer token + Host/Origin validation ---
+            token_bridge = DimonichBridge(enable_enqueue=False, state_path=state)
+            token_server = ThreadingHTTPServer(
+                ("127.0.0.1", 0), make_handler(token_bridge, token="s3cret")
+            )
+            tbase = f"http://127.0.0.1:{token_server.server_address[1]}"
+            tthread = threading.Thread(target=token_server.serve_forever, daemon=True)
+            tthread.start()
+            try:
+                ping_bytes = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode()
+                plain_headers = {"Content-Type": "application/json", "Accept": "application/json"}
+
+                def raw_post(url: str, headers: dict[str, str]) -> int:
+                    req = urllib.request.Request(url, data=ping_bytes, headers=headers, method="POST")
+                    try:
+                        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+                            return resp.status
+                    except urllib.error.HTTPError as exc:
+                        return exc.code
+
+                assert raw_post(f"{tbase}/mcp", plain_headers) == 401, "missing token must be 401"
+                assert raw_post(f"{tbase}/mcp", {**plain_headers, "Authorization": "Bearer wrong"}) == 401
+                assert raw_post(f"{tbase}/mcp", {**plain_headers, "Authorization": "Bearer s3cret"}) == 200
+                print("bearer token: 401/401/200")
+
+                assert raw_post(
+                    f"{tbase}/mcp",
+                    {**plain_headers, "Authorization": "Bearer s3cret", "Host": "evil.example"},
+                ) == 400
+                assert raw_post(f"{base}/mcp", {**plain_headers, "Host": "evil.example"}) == 400
+                print("spoofed Host: 400")
+
+                assert raw_post(f"{base}/mcp", {**plain_headers, "Origin": "http://evil.example"}) == 403
+                assert raw_post(f"{base}/mcp", {**plain_headers, "Origin": f"http://127.0.0.1:{port}"}) == 200
+                print("Origin gate: 403/200")
+            finally:
+                token_server.shutdown()
+                token_server.server_close()
+                tthread.join(timeout=5)
+                token_bridge.close_sync()
         finally:
             server.shutdown()
             server.server_close()

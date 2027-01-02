@@ -12,9 +12,12 @@
 #   DIMONICH_MCP_PORT            (по умолчанию 8765)
 #   DIMONICH_MCP_ENABLE_ENQUEUE  =1 включает запись в Redis Stream
 #   DIMONICH_REDIS_URL           нужен для enqueue (через termux/tunnel.sh)
+#   DIMONICH_MCP_TOKEN           bearer-токен (Authorization: Bearer …); обязателен
+#                                для небина loopback; в Kai вводится в поле Token
 #
-# Безопасность: по умолчанию только loopback и dry_run. Не выставляйте
-# DIMONICH_MCP_HOST=0.0.0.0 без токена и TLS — у моста нет аутентификации.
+# Безопасность: по умолчанию только loopback и dry_run. Хост-гейт отклоняет
+# не-loopback Host/Origin (анти-DNS-rebinding). Не выставляйте
+# DIMONICH_MCP_HOST=0.0.0.0 без токена и TLS.
 set -euo pipefail
 
 HOST="${DIMONICH_MCP_HOST:-127.0.0.1}"

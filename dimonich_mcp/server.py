@@ -18,6 +18,12 @@ pydantic-settings, redis).
 отправки действий задайте DIMONICH_MCP_ENABLE_ENQUEUE=1 и поднимите SSH-туннель
 `bash termux/tunnel.sh user@cluster-host`.
 
+Гейты (общие с neuroagent_mcp): DIMONICH_MCP_TOKEN / --token включает
+bearer-авторизацию (Authorization: Bearer …); на loopback-бине Host не-loopback
+отклоняется (400), не-loopback Origin без токена — 403 (анти-DNS-rebinding);
+запуск с --host вне loopback без токена запрещён (на Android loopback доступен
+и другим приложениям). GET /health отвечает без токена для скриптов/лаунчеров.
+
 Важно: LLM в контуре _decide не участвует — решения остаются
 детерминированными (см. Dimonich.md, раздел 7). Kai здесь только оболочка
 и операторский интерфейс.
@@ -27,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hmac
 import json
 import logging
 import os
@@ -39,6 +46,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Optional
+from urllib.parse import urlparse
 
 from Dimonich.config import DimonichConfig
 from Dimonich.core import ActionType, DimonichAgent, ModelMetrics
@@ -49,6 +57,9 @@ log = logging.getLogger("dimonich.mcp")
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "dimonich-mcp", "version": "1.0.0"}
 SESSION_TTL_SECONDS = 3600
+
+ENV_TOKEN = "DIMONICH_MCP_TOKEN"
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "ip6-localhost", "ip6-loopback"}
 
 
 class SessionStore:
@@ -498,7 +509,9 @@ def handle_rpc(
     return _jsonrpc_error(req_id, -32601, f"Method not found: {method}")
 
 
-def make_handler(bridge: DimonichBridge) -> type[BaseHTTPRequestHandler]:
+def make_handler(
+    bridge: DimonichBridge, token: Optional[str] = None
+) -> type[BaseHTTPRequestHandler]:
     sessions = SessionStore()
 
     class DimonichMcpHandler(BaseHTTPRequestHandler):
@@ -506,6 +519,49 @@ def make_handler(bridge: DimonichBridge) -> type[BaseHTTPRequestHandler]:
 
         def log_message(self, fmt: str, *args: Any) -> None:
             log.info("%s - %s", self.address_string(), fmt % args)
+
+        # -- request gates (общие с neuroagent_mcp) -------------------------
+
+        def _bound_is_loopback(self) -> bool:
+            bound = (self.server.server_address[0] or "").lower()
+            return bound.startswith("127.") or bound in LOOPBACK_HOSTS
+
+        def _host_name(self) -> Optional[str]:
+            value = self.headers.get("Host", "").strip().lower()
+            if not value:
+                return None
+            if value.startswith("["):  # bracketed IPv6: [::1]:8765
+                return value[1:].split("]", 1)[0]
+            if value.count(":") == 1:
+                value = value.rsplit(":", 1)[0]
+            return value
+
+        def _pass_gates(self) -> bool:
+            """Host/Origin anti-rebinding + bearer auth. Sends the rejection."""
+            host_name = self._host_name()
+            if host_name is None:
+                self._send(HTTPStatus.BAD_REQUEST, b'{"error":"missing Host header"}')
+                return False
+            if self._bound_is_loopback() and host_name not in LOOPBACK_HOSTS:
+                # DNS rebinding: чужой домен, резолвящийся на 127.0.0.1, всё равно
+                # отправляет свой Host — на loopback-бине такой запрос невалиден.
+                log.warning("rejected Host header: %s", host_name)
+                self._send(HTTPStatus.BAD_REQUEST, b'{"error":"Host must be loopback"}')
+                return False
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin and token is None and self._bound_is_loopback():
+                origin_host = urlparse(origin).hostname or ""
+                if origin_host not in LOOPBACK_HOSTS:
+                    log.warning("rejected Origin header: %s", origin)
+                    self._send(HTTPStatus.FORBIDDEN, b'{"error":"origin not allowed"}')
+                    return False
+            if token:
+                auth = self.headers.get("Authorization", "")
+                supplied = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+                if not supplied or not hmac.compare_digest(supplied, token):
+                    self._send(HTTPStatus.UNAUTHORIZED, b'{"error":"unauthorized"}')
+                    return False
+            return True
 
         def _send(
             self,
@@ -536,6 +592,8 @@ def make_handler(bridge: DimonichBridge) -> type[BaseHTTPRequestHandler]:
         def do_POST(self) -> None:
             if self.path.split("?", 1)[0] not in ("/mcp", "/"):
                 self._send(HTTPStatus.NOT_FOUND, b'{"error":"not found"}')
+                return
+            if not self._pass_gates():
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -591,6 +649,8 @@ def make_handler(bridge: DimonichBridge) -> type[BaseHTTPRequestHandler]:
             if self.path.split("?", 1)[0] not in ("/mcp", "/"):
                 self._send(HTTPStatus.NOT_FOUND, b'{"error":"not found"}')
                 return
+            if not self._pass_gates():
+                return
             sid = self._session_header()
             if sid is None:
                 self._send(HTTPStatus.BAD_REQUEST, b'{"error":"missing session id"}')
@@ -603,7 +663,12 @@ def make_handler(bridge: DimonichBridge) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             # Kai uses POST only; a minimal health endpoint helps debugging.
+            # /health отвечает без токена (его не знает лаунчер), но Host-гейт
+            # действует и здесь.
             if self.path.split("?", 1)[0] == "/health":
+                if self._bound_is_loopback() and self._host_name() not in LOOPBACK_HOSTS:
+                    self._send(HTTPStatus.BAD_REQUEST, b'{"error":"Host must be loopback"}')
+                    return
                 self._send(
                     HTTPStatus.OK,
                     json.dumps(
@@ -621,6 +686,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--enable-enqueue", action="store_true")
+    parser.add_argument(
+        "--token",
+        default=None,
+        help="bearer token (env DIMONICH_MCP_TOKEN); required for non-loopback binds",
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(
@@ -628,13 +698,22 @@ def main(argv: Optional[list[str]] = None) -> int:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     enable = args.enable_enqueue or os.environ.get("DIMONICH_MCP_ENABLE_ENQUEUE") == "1"
+    token = (args.token or os.environ.get(ENV_TOKEN) or "").strip() or None
+    bound_loopback = args.host.startswith("127.") or args.host in LOOPBACK_HOSTS
+    if not bound_loopback and not token:
+        parser.error(
+            f"--host {args.host!r} exposes the bridge beyond loopback; other apps and "
+            "anyone on the network could drive it. Set DIMONICH_MCP_TOKEN (or --token) "
+            "first; loopback binds (127.0.0.1) do not need a token."
+        )
     bridge = DimonichBridge(enable_enqueue=enable)
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(bridge))
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(bridge, token))
     log.info(
-        "dimonich_mcp listening on http://%s:%d/mcp (enqueue=%s)",
+        "dimonich_mcp listening on http://%s:%d/mcp (enqueue=%s, auth=%s)",
         args.host,
         args.port,
         enable,
+        "bearer" if token else "none",
     )
     try:
         server.serve_forever()
