@@ -364,6 +364,39 @@ CI. В CI PR #9 зелёные: `py_compile + smoke` (оба смоука `neuro
 Примечание: в PowerShell `$r.Headers['Mcp-Session-Id']` — массив строк, его надо
 раскрывать (`@(...)[0]`), иначе сервер получит мусорный sid и ответит 404.
 
+**Follow-up по кодовому ревью (5 коммитов поверх PR #9).** Ужесточение без
+смены контракта; клиент Kai не требует правок:
+
+- `neuroagent_mcp` + `dimonich_mcp` приведены к одному security-контуру:
+  bearer-токен (`NEUROAGENT_MCP_TOKEN`/`DIMONICH_MCP_TOKEN`, constant-time
+  сверка; поле Token в Kai уже отправляет нужный заголовок), Host не-loopback
+  → 400 и не-loopback `Origin` без токена → 403 (анти-DNS-rebinding), запуск
+  с `--host` вне loopback без токена запрещён (loopback на Android доступен
+  другим приложениям — с `ENABLE_EXEC=1` это было бы RCE для любого процесса
+  на устройстве); `GET /health` остался без токена для лаунчеров.
+- `neuroagent_mcp`: `TimeoutExpired.stdout` на Windows — str, не bytes
+  (`.decode` кидал AttributeError вместо `timed_out`); stderr при таймауте;
+  аудит пишет и неудачные вызовы (без аргументов/вывода); `memory.json` под
+  flock с перезагрузкой перед записью (HTTP-сервер и stdio-шим больше не
+  затирают друг друга); `initialize` согласует `2024-11-05`/`2025-03-26`;
+  мусорный `Content-Length` → чистый 400 (оба моста); лаунчер на `python3`.
+- `app`: токены MCP-серверов переезжают из JSON в `prefs` в `SecretStore`
+  (plaintext-fallback `neuroagent_prefs_fallback` токена не получает; схема
+  `prefs` v3), миграция ключей слотов удаляет значение из prefs только после
+  успешной записи в SecretStore (при недоступном Keystore версия не
+  поднимается и шаг повторяется — раньше ключ мог остаться только в памяти),
+  `SecretStore.put/remove/persist` возвращают успех; `ChatViewModel` ловит
+  `LinkageError` вместо `Throwable` (OOM не рядится в неудачный ход чата);
+  `securePrefsAvailable` показан предупреждением в настройках (RU/EN строки).
+- Тесты: `neuroagent_mcp.smoke_http` и `dimonich_mcp.smoke_http` проверяют
+  живые гейты (401/401/200, Host 400, Origin 403), `smoke.py` — аудит неудач
+  и таймаут с частичным выводом; новый `neuroagent_mcp.smoke_stdio` (реальный
+  подпроцесс) добавлен в CI. Проверено локально: py_compile, все смоуки,
+  bash -n, eol-guard; Kotlin-компиляция и unit-tests — за CI после пуша.
+  Известное изменение поведения: при недоступном Keystore `schema.version`
+  может не подняться до восстановления — это осознанный ретрай вместо потери
+  ключей, шаги миграции идемпотентны.
+
 ## 8. Проверки на сборку (последний проход)
 
 | Что | Результат |
