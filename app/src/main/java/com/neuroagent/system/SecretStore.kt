@@ -40,17 +40,26 @@ class SecretStore(context: Context) {
 
     fun get(name: String): String? = cache[name]
 
-    fun put(name: String, value: String) {
+    /** Names of stored secrets matching [prefix] — callers never see the values. */
+    fun names(prefix: String): Set<String> = cache.keys.filter { it.startsWith(prefix) }.toSet()
+
+    /**
+     * @return true when the value reached the on-disk ciphertext store; false when the
+     * Keystore refused to encrypt it (callers must then keep their own copy rather than
+     * delete the plaintext source and silently lose the secret on the next start).
+     */
+    fun put(name: String, value: String): Boolean {
         if (value.isBlank()) {
             remove(name)
-            return
+            return true
         }
         cache[name] = value
-        persist()
+        return persist()
     }
 
-    fun remove(name: String) {
-        if (cache.remove(name) != null) persist()
+    fun remove(name: String): Boolean {
+        if (cache.remove(name) == null) return true
+        return persist()
     }
 
     fun clear() {
@@ -58,14 +67,20 @@ class SecretStore(context: Context) {
         runCatching { file.delete() }
     }
 
-    private fun persist() {
-        val lines = cache.entries.joinToString("\n") { (k, v) ->
-            "$k=${encrypt(v) ?: ""}"
+    private fun persist(): Boolean {
+        // If encryption is unavailable, keep the existing on-disk values untouched
+        // instead of silently overwriting secrets with empty ciphertext.
+        val lines = cache.entries.mapNotNull { (k, v) ->
+            encrypt(v)?.let { "$k=$it" }
         }
-        runCatching {
+        if (lines.size < cache.size) {
+            android.util.Log.w("SecretStore", "encryption unavailable, secrets not persisted")
+            return false
+        }
+        return runCatching {
             file.parentFile?.mkdirs()
-            file.writeText(lines)
-        }
+            file.writeText(lines.joinToString("\n"))
+        }.isSuccess
     }
 
     private fun readAll(): Map<String, String> {

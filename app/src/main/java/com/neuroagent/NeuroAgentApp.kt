@@ -72,11 +72,17 @@ class NeuroAgentApp : Application() {
         // A task still marked RUNNING belongs to a process that no longer exists, and the
         // phase 2 transcript has to reach Room exactly once.
         ioScope.launch {
-            tasks.recoverInterrupted()
-            conversations.importLegacyIfEmpty()
+            // Each boot step is isolated: a broken Room DB or an MCP server must not
+            // take the process down before the first frame (v2 crash-on-launch).
+            runCatching { tasks.recoverInterrupted() }
+                .onFailure { android.util.Log.w("NeuroAgentApp", "recoverInterrupted failed", it) }
+            runCatching { conversations.importLegacyIfEmpty() }
+                .onFailure { android.util.Log.w("NeuroAgentApp", "importLegacyIfEmpty failed", it) }
             // A configured MCP server is useless until the handshake succeeds, so the
             // tool list is refreshed once per process start.
-            if (settings.allowMcp && settings.mcpServers.isNotEmpty()) mcp.refresh()
+            runCatching {
+                if (settings.allowMcp && settings.mcpServers.isNotEmpty()) mcp.refresh()
+            }.onFailure { android.util.Log.w("NeuroAgentApp", "mcp refresh failed", it) }
         }
     }
 

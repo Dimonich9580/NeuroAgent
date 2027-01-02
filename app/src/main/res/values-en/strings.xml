@@ -29,6 +29,7 @@
     <string name="chat_restored">History restored after restart</string>
 
     <string name="settings_ai_provider">AI provider</string>
+    <string name="settings_insecure_storage_warning">Secure storage is unavailable: settings are saved unencrypted (API keys and tokens are not saved until the Keystore recovers).</string>
     <string name="settings_cloud_slot">Cloud, slot %1$d</string>
     <string name="settings_local_gguf">Local (GGUF)</string>
     <string name="settings_slot_header">Slot %1$d (OpenAI-compatible)</string>

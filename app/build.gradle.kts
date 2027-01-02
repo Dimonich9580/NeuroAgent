@@ -38,8 +38,8 @@ android {
         applicationId = "com.neuroagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
 
         ndk {
             // Local model runs on 64-bit devices only (8 GB+ RAM target)

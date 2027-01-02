@@ -145,6 +145,16 @@ fun SettingsScreen() {
     }
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
+        if (!s.securePrefsAvailable) {
+            // Keystore down: the settings file is the plain fallback. Secrets stay in
+            // SecretStore, but endpoints and prompts are unencrypted until it recovers.
+            Text(
+                stringResource(R.string.settings_insecure_storage_warning),
+                Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         Text(stringResource(R.string.settings_ai_provider), style = MaterialTheme.typography.titleMedium)
         for (i in 0..2) {
             Row(verticalAlignment = Alignment.CenterVertically) {

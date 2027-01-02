@@ -36,4 +36,9 @@ MCP-мост для оболочки Kai 9000 (шаг 3) слушает http://1
   DIMONICH_MCP_ENABLE_ENQUEUE=1 DIMONICH_REDIS_URL=redis://127.0.0.1:6379/0 \
     bash termux/mcp-server.sh
 Подробности: dimonich_mcp/README.md
+
+Мост NeuroAgent внутри Kai 9000 (порт 8766, отдельный процесс):
+  bash termux/neuroagent-mcp.sh
+  # exec-режим: NEUROAGENT_MCP_ENABLE_EXEC=1 bash termux/neuroagent-mcp.sh
+Подробности: neuroagent_mcp/README.md, skills/neuroagent/SKILL.md
 MSG

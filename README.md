@@ -134,3 +134,22 @@ bash termux/mcp-server.sh                # старт в фоне + провер
   `DIMONICH_REDIS_URL` и `bash termux/tunnel.sh user@cluster-host`.
 - Проверка без кластера: `python -m dimonich_mcp.smoke`,
   `python -m dimonich_mcp.smoke_decide` и `python -m dimonich_mcp.smoke_http`
+
+Рядом лежит ещё один мост — уже не для Dimonich-оркестратора, а для самого
+NeuroAgent: **программа Kai9000 — хост, а NeuroAgent — функционал внутри неё**.
+`neuroagent_mcp/` отдаёт чату Kai инструменты NeuroAgent (status, memory,
+run_task, shell) по тому же Streamable-HTTP контракту, но отдельным процессом
+на порту 8766 (stdlib, без зависимости от пакета Dimonich), плюс stdio-вариант
+`python -m neuroagent_mcp.stdio` для терминального `kai9000-orchestrator`.
+
+```bash
+bash termux/neuroagent-mcp.sh                # старт в фоне + проверка /health
+# или: python -m neuroagent_mcp.server --host 127.0.0.1 --port 8766
+```
+
+Затем в Kai добавляется сервер `neuroagent` (`http://127.0.0.1:8766/mcp`),
+инструменты видны как `mcp_neuroagent_neuroagent_*`. Подробности:
+[`neuroagent_mcp/README.md`](neuroagent_mcp/README.md) и скилл
+[`skills/neuroagent/SKILL.md`](skills/neuroagent/SKILL.md). По умолчанию
+`dry_run`; выполнение — `NEUROAGENT_MCP_ENABLE_EXEC=1`. Проверка:
+`python -m neuroagent_mcp.smoke`, `python -m neuroagent_mcp.smoke_http`.
